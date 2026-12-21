@@ -103,6 +103,18 @@
   .section-head h2 { font-size: clamp(2rem, 4vw, 2.8rem); margin: 0; line-height: 1.1; }
   .section-head p { margin: 6px 0 0; color: var(--muted); max-width: 36rem; }
 
+  /* Highlights */
+  .highlights { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+  .highlight {
+    text-decoration: none; padding: 22px; border-radius: var(--radius); border: 1px solid var(--line);
+    background: var(--bg-2); display: flex; flex-direction: column; transition: .25s;
+  }
+  .highlight:hover { transform: translateY(-4px); border-color: rgba(255,255,255,.2); }
+  .highlight img { width: 52px; height: 52px; border-radius: 14px; box-shadow: 0 6px 16px rgba(0,0,0,.35); }
+  .highlight b { font-family: var(--head); font-size: 1.75rem; line-height: 1.1; color: var(--gold); margin: 16px 0 6px; }
+  .highlight h3 { margin: 0; font-size: 1.12rem; line-height: 1.25; }
+  .highlight p { margin: 4px 0 0; color: var(--muted); font-size: .92rem; }
+
   /* Games */
   .games { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; }
   .game {
@@ -113,6 +125,7 @@
   .game:hover { transform: translateY(-6px); box-shadow: 0 22px 50px rgba(0,0,0,.45); border-color: rgba(255,255,255,.18); }
   .cover { position: relative; aspect-ratio: 16 / 9; background: #2b2660; }
   .cover img { width: 100%; height: 100%; object-fit: cover; }
+  .award { position: absolute; left: 12px; bottom: 12px; font-size: .78rem; font-weight: 700; color: #2a1406; background: var(--gold); padding: 5px 11px; border-radius: 999px; box-shadow: 0 6px 16px rgba(0,0,0,.35); }
   .title { display: grid; grid-template-columns: 56px minmax(0, 1fr); column-gap: 14px; row-gap: 8px; align-items: center; }
   .title .icon { width: 56px; height: 56px; border-radius: 15px; grid-row: span 2; align-self: start; box-shadow: 0 6px 16px rgba(0,0,0,.35); }
   .body { padding: 18px 20px 20px; display: flex; flex-direction: column; flex: 1; }
@@ -159,6 +172,7 @@
   @media (max-width: 980px) {
     .games { grid-template-columns: repeat(2, 1fr); }
     .platforms { grid-template-columns: 1fr; }
+    .highlights { grid-template-columns: repeat(2, 1fr); }
   }
   @media (max-width: 640px) {
     nav a:not(.nav-cta) { display: none; }
@@ -168,10 +182,13 @@
       radial-gradient(circle at 75% 45%, #3a2b7a, var(--bg) 70%); }
     .hero .wrap { padding: 70px 0 100px; }
     .games { grid-template-columns: 1fr; }
+    .highlights { gap: 12px; }
+    .highlight { padding: 16px; }
+    .highlight b { font-size: min(1.2rem, 5vw); }
     .stats .wrap { grid-template-columns: 1fr 1fr 1fr; }
     .stat { padding: 16px 8px; }
     .stat b { font-size: 1.5rem; }
-    .stat span { font-size: .78rem; }
+    .stat span { display: block; font-size: .78rem; line-height: 1.3; margin-top: 4px; }
     .contact { padding: 40px 22px; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
@@ -190,6 +207,7 @@
   <div class="wrap">
     <a class="brand" href="#top"><img src="assets/logo-mark.png" alt="" width="36" height="36">GAD <span>Games</span></a>
     <nav>
+      <a href="#highlights">Highlights</a>
       <a href="#games">Games</a>
       <a href="#play">Where to play</a>
       <a href="#contact" class="nav-cta">Contact</a>
@@ -213,10 +231,47 @@
   <div class="stats">
     <div class="wrap">
       <div class="stat"><b>14</b><span>games released</span></div>
-      <div class="stat"><b>3</b><span>platforms</span></div>
+      <div class="stat"><b>600K+</b><span>plays on CrazyGames</span></div>
       <div class="stat"><b>100%</b><span>free to play</span></div>
     </div>
   </div>
+
+  <section id="highlights">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <h2>Highlights</h2>
+          <p>What our games have achieved so far.</p>
+        </div>
+      </div>
+      <div class="highlights">
+        <a class="highlight" href="https://www.crazygames.com/game/last-train-iron-horde" target="_blank" rel="noopener">
+          <img src="assets/games/last-train/icon.webp" alt="" width="52" height="52">
+          <b>400K+ plays</b>
+          <h3>Last Train</h3>
+          <p>Rated 9.1/10 on CrazyGames</p>
+        </a>
+        <a class="highlight" href="https://www.crazygames.com/game/hair-stylist-live" target="_blank" rel="noopener">
+          <img src="assets/games/hair-stylist-live/icon.webp" alt="" width="52" height="52">
+          <b>180K+ plays</b>
+          <h3>Hair Stylist Live</h3>
+          <p>Rated 8.7/10 on CrazyGames</p>
+        </a>
+        <a class="highlight" href="https://itch.io/jam/slapjam-ai-3/results" target="_blank" rel="noopener">
+          <img src="assets/games/bonk-tower/icon.webp" alt="" width="52" height="52">
+          <b>4th of 390</b>
+          <h3>Bonk Tower</h3>
+          <p>Slapjam #3 game jam on itch.io</p>
+        </a>
+        <a class="highlight" href="https://play.google.com/store/apps/details?id=com.gadgames.cuberunner" target="_blank" rel="noopener">
+          <img src="assets/games/cube-runner/icon.webp" alt="" width="52" height="52">
+          <b>10K+ installs</b>
+          <h3>2048 Cube Runner</h3>
+          <p>On Google Play</p>
+        </a>
+      </div>
+    </div>
+  </section>
 
   <section id="games">
     <div class="wrap">
@@ -370,7 +425,7 @@
           </div>
         </article>
         <article class="game">
-          <div class="cover"><img src="assets/games/bonk-tower/cover.webp" alt="Bonk Tower: Ragdoll Launcher" loading="lazy" width="960" height="540"></div>
+          <div class="cover"><img src="assets/games/bonk-tower/cover.webp" alt="Bonk Tower: Ragdoll Launcher" loading="lazy" width="960" height="540"><span class="award">🏆 4th place, Slapjam #3</span></div>
           <div class="body">
             <div class="title"><img class="icon" src="assets/games/bonk-tower/icon.webp" alt="" width="56" height="56" loading="lazy"><h3>Bonk Tower<small>Ragdoll Launcher</small></h3><span class="tag">Arcade</span></div>
             <p>Fire a brave crash test dummy from a cannon, tap at the right moment so the traps bonk it higher up an endless tower, and upgrade.</p>
