@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Рунопис</title>
+<meta name="claude:search" content="A touch typing game for the English QWERTY and Ukrainian ЙЦУКЕН layouts. The player is a mage: letters throw sparks, letter pairs throw lightning, words throw fire, phrases call down a meteor. Lessons add two keys at a time, hands over the keyboard show which finger to use, hints fade as keys are learned. Also known as: Рунопис, Runescribe, Кляксопад, typing tutor, typing tower defense, клавиатурный тренажёр, слепая печать, сліпий друк.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&family=Yeseva+One&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="hud" hidden>
+  <div id="hearts" aria-live="polite"></div>
+  <div id="wv"><b></b><i><s></s></i></div>
+  <div id="mana"><b></b><i><s></s></i></div>
+  <div class="num"><b id="hCombo">0</b><span></span></div>
+  <div class="num"><b id="hAcc">100%</b><span></span></div>
+  <div class="num"><b id="hCpm">0</b><span></span></div>
+  <button id="bPause" aria-label="Pause">II</button>
+</div>
+<div id="note" role="status" hidden></div>
+<div id="book" hidden></div>
+<div id="card" hidden role="dialog"></div>
+<div id="menu"></div>
+<script src="data.js"></script>
+<script src="text.js"></script>
+<script src="core.js"></script>
+<script src="art.js"></script>
+<script src="rigs.js"></script>
+<script src="rig.js"></script>
+<script src="fx.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

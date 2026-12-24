@@ -1,0 +1,388 @@
+'use strict';
+// Everything that is drawn on the canvas: scene, monsters, spells, keyboard, hands. Reads the run state G from game.js.
+const cv = $('#cv'), cx = cv.getContext('2d');
+const calmMotion = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const FCOL = ['#ff7466', '#52adff', '#55d48f', '#c892ff', '#c892ff', '#55d48f', '#52adff', '#ff7466', '#ffb454'];
+const ELEMENT = { spark: '#ffd27a', bolt: '#fff08a', fire: '#ff7a3c', ice: '#8fe6ff', meteor: '#ff7a3c', arcane: '#e9c8ff' };
+const TAU = Math.PI * 2;
+let G = null, now = 0;
+
+/* ---------- geometry ---------- */
+let W, H, DPR, u, kx, ky, wallY, horY;
+const keyRect = {}, bgCache = []; let desk = null;
+const layer = document.createElement('canvas'), hx = layer.getContext('2d'); // hands are painted here first, then laid over at once
+function resize() {
+  if (G && W) G.foes.forEach(f => { f.x *= innerWidth / W; f.lx = f.ly = undefined; });
+  DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR; cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  u = Math.min((W - 20) / 15, H * .076, 60);
+  kx = (W - u * 15) / 2; ky = H - u * 4.95 - 8; wallY = ky - 16; horY = wallY * .35;
+  layer.width = W * DPR; layer.height = (H - ky + u) * DPR;
+  ROWS.forEach(([off, codes], r) => codes.forEach((c, i) => { keyRect[c] = [kx + (off + i) * u, ky + r * u, c === 'Backslash' ? u * 1.5 : u, u]; }));
+  keyRect.ShiftLeft = [kx, ky + 3 * u, 2.25 * u, u];
+  keyRect.ShiftRight = [kx + 12.25 * u, ky + 3 * u, 2.75 * u, u];
+  keyRect.Space = [kx + 4 * u, ky + 4 * u, 6 * u, u * .84];
+  bgCache.length = 0; desk = null; for (const o of [caps, plates]) for (const k in o) delete o[k]; tips.length = 0;
+  document.documentElement.style.setProperty('--field', wallY + 'px');
+}
+const keyMid = c => { const r = keyRect[c]; return [r[0] + r[2] / 2, r[1] + r[3] / 2]; };
+const fy = f => horY + 6 + (wallY - horY - 20) * f.p ** 1.25;
+const fs = f => .48 + .52 * f.p;
+const fxp = f => W / 2 + (f.x - W / 2) * (.5 + .5 * f.p);
+const mageH = () => clamp(wallY * .42, 96, 290);
+// the mage: the staff goes up with every spell, the free hand answers every letter
+function magePose() {
+  const c = G ? (now - (G.castAt ?? -9e9)) / 420 : 9, l = runes.at(-1), k = l ? (now - l.born) / 260 : 9;
+  return POSES.mage({ q: calmMotion ? 0 : now / 1000, cast: c < 1 ? frames(c, [[0, 0], [.18, 1], [.6, 1], [1, 0]]) : 0, type: k < 1 ? frames(k, [[0, 0], [.25, 1], [1, 0]]) : 0 });
+}
+function staffTip() { // the crystal on the staff, where runes gather
+  const o = solve('mage', magePose()).staff, k = mageH() * .95 / restH('mage'), l = o.jy * o.sy * .93; return [W / 2 + (o.x + Math.sin(o.rot) * l) * k, wallY + 16 + (o.y - Math.cos(o.rot) * l) * k];
+}
+
+/* ---------- glow and particles ---------- */
+const glows = {};
+function glow(x, y, r, col, a = 1) {
+  let s = glows[col];
+  if (!s) {
+    s = glows[col] = document.createElement('canvas'); s.width = s.height = 64; const c = s.getContext('2d'), g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, col); g.addColorStop(.25, col + 'aa'); g.addColorStop(1, col + '00'); c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+  }
+  const o = cx.globalCompositeOperation; cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = clamp(a, 0, 1); cx.drawImage(s, x - r, y - r, r * 2, r * 2); cx.globalAlpha = 1; cx.globalCompositeOperation = o;
+}
+let pics = [], bits = [], rings = [], bolts = [], shots = [], runes = [], ghosts = [], flash = null, gust = 0, shake = 0, floats = [];
+function clearFx() { pics = []; floats = []; bits = []; rings = []; bolts = []; shots = []; runes = []; ghosts = []; flash = null; gust = 0; shake = 0; }
+function burst(x, y, col, n, v = 180, g = 160, r = 4) {
+  if (calmMotion) n = Math.ceil(n / 4);
+  for (let i = 0; i < n && bits.length < 420; i++) { const a = rnd(TAU), s = rnd(.2, 1) * v; bits.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - v * .25, g, r: rnd(.4, 1) * r, l: 1, d: rnd(1.1, 2.4), col }); }
+}
+const ring = (x, y, r, col, d = 2.4) => rings.push({ x, y, r0: r * .2, r, l: 1, d, col });
+function lightning(x0, y0, x1, y1, col = ELEMENT.bolt, ms = 210) { bolts.push({ x0, y0, x1, y1, col, until: now + ms, ms }); }
+const floatText = (txt, x, y, col) => floats.push({ txt, x, y, col, l: 1 });
+const picFx = (img, x, y, r, d = 2.6) => pics.push({ img, x, y, r, d, l: 1, a: rnd(TAU) }); // an explosion that swells and fades
+const quake = v => { if (!calmMotion) shake = Math.max(shake, v); };
+
+/* ---------- typing effects ---------- */
+function runeUp(ch, code, slot, len) { // the typed letter leaves its key and joins the circle at the staff
+  const [x, y] = keyMid(code); runes.push({ ch: ch === ' ' ? '·' : ch, x, y, slot, len: Math.max(3, len), born: now, col: FCOL[FINGER[code]] });
+  burst(x, y - u * .3, FCOL[FINGER[code]], 6, 110, 260, 3);
+}
+function runeCrumble(code) { // a wrong key: grey dust, nothing flies
+  if (!keyRect[code]) return; const [x, y] = keyMid(code); burst(x, y, '#9aa3a0', 12, 90, 500, 3.5);
+}
+const gather = () => { const n = now; runes.forEach(r => { r.go ??= Math.max(n, r.born + 170); // even a single letter is seen flying
+    }); };
+function castShot(kind, foe) { // returns how long the spell flies, in ms
+  G.castAt = now; const [x, y] = staffTip(), dur = { spark: 130, bolt: 60, fire: 260, ice: 200, meteor: 620 }[kind];
+  gather(); glowPulse = 1;
+  shots.push({ kind, x0: x, y0: y, foe, born: now + 70, dur, side: Math.random() < .5 ? -1 : 1 });
+  return dur + 70;
+}
+let glowPulse = 0;
+function impact(kind, f) {
+  const x = fxp(f), y = fy(f) - foeH(f) * .45, s = fs(f);
+  if (kind === 'spark') burst(x, y, ELEMENT.spark, 14, 170);
+  if (kind === 'bolt') { burst(x, y, ELEMENT.bolt, 20, 240, 60, 3.5); ring(x, y, 46 * s, ELEMENT.bolt, 4); }
+  if (kind === 'fire') { burst(x, y, ELEMENT.fire, 34, 260, 120, 6); burst(x, y, '#ffd27a', 14, 150, -60, 4); picFx('fx_boom', x, y, 120 * s); quake(.12); }
+  if (kind === 'ice') { burst(x, y, ELEMENT.ice, 30, 210, 240, 5); picFx('fx_frost', x, y, 125 * s, 2); }
+  if (kind === 'meteor') { burst(x, y, ELEMENT.fire, 90, 460, 200, 8); burst(x, y, '#ffe9b0', 40, 300, 60, 6); ring(x, y, 330 * s, '#ffd27a', 1.8); picFx('fx_boom', x, y, 290 * s, 1.5); picFx('fx_boom', x, y - 40 * s, 180 * s, 2.2); quake(.55); flash = { col: '#ffcf8a', l: .5 }; }
+}
+
+/* ---------- monsters ---------- */
+const FOE_H = { slime: 108, imp: 132, goblin: 172, skeleton: 184, golem: 190, ghost: 160, boss0: 326, boss1: 306, boss2: 336 };
+const foeH = f => FOE_H[f.sprite] * fs(f) * clamp(wallY / 540, .62, 1.15);
+function drawFoe(f) {
+  const x = fxp(f), y = fy(f), h = foeH(f), t = animate(f), frozen = now < f.frozen, fly = f.sprite === 'imp' || f.sprite === 'ghost', hop = fly ? Math.sin(f.q * 3.2) * h * .05 + h * .12 : 0, left = 1 - clamp((t.die - .55) / .45, 0, 1);
+  cx.fillStyle = '#00000045'; cx.globalAlpha = left; cx.beginPath(); cx.ellipse(x, y, h * .34, h * .08, 0, 0, TAU); cx.fill();
+  const hurt = now - f.hit < 110; cx.globalAlpha = left * (f.fade ? .8 : 1); drawBody(f, t, x + (hurt ? rnd(-3, 3) : 0), y - hop * (1 - t.die), h); cx.globalAlpha = 1; if (t.die) return;
+  if (hurt) glow(x, y - h * .45, h * .55, '#ffffff', .45);
+  if (frozen) {
+    glow(x, y - h * .4, h * .7, ELEMENT.ice, .55); 
+    for (const i of [-2, 2, -1, 1, 0]) { // ice shards with a lit and a shaded side
+      const bx = x + i * h * .17, bh = h * (.46 - Math.abs(i) * .1) * (1 + .12 * Math.sin(f.seed * 3 + i * 5)), w = h * .085, t = i * h * .035;
+      for (const [c, q] of [['#e6fbffd8', -1], ['#6fb6ecd8', 1]]) { cx.fillStyle = c; cx.beginPath(); cx.moveTo(bx + t, y - bh); cx.lineTo(bx + q * w + t * .7, y - bh * .7); cx.lineTo(bx + q * w * .8, y + 4); cx.lineTo(bx + w * .15, y + 6); cx.fill(); }
+      cx.strokeStyle = '#ffffff'; cx.lineWidth = 1.4; cx.beginPath(); cx.moveTo(bx + t, y - bh); cx.lineTo(bx + w * .15, y + 5); cx.stroke();
+    }
+  } else if (now < f.slow) glow(x, y - 4, h * .4, ELEMENT.ice, .35);
+}
+
+/* ---------- labels ---------- */
+const font = (px, w = 700) => `${w} ${px}px Rubik, system-ui, sans-serif`;
+const PLATE = { word: .4, lit: .5, ice: .62, pair: .42, boss: .66, ghost: .42 }, plates = {}; // how wide the ends of a plate are, as a share of its height
+const plateOf = f => f.type === 'boss' ? 'boss' : f.fade ? 'ghost' : f.cap ? 'ice' : f.type === 'dot' ? 'key' : f.type === 'pair' ? 'pair' : 'word';
+function plate(kind, w, h, col) { // a painted plate of any width; col = the outline of the current target
+  w = Math.ceil(w / 3) * 3; h = Math.round(h); const id = [kind, w, h, col, DPR].join(), m = 14; if (plates[id]) return plates[id];
+  const im = IMG[kind === 'key' ? 'keyon' : 'tag_' + kind]; if (!ready(im)) return null;
+  if (Object.keys(plates).length > 160) for (const k in plates) delete plates[k];
+  const body = document.createElement('canvas'); body.width = (w + m * 2) * DPR; body.height = (h + m * 2) * DPR; const b = body.getContext('2d'); b.scale(DPR, DPR); b.translate(m, m);
+  if (kind === 'key') b.drawImage(im, 0, 0, w, h);
+  else { const e = im.height * PLATE[kind], k = Math.min(h * PLATE[kind], w * .4, 46); b.drawImage(im, e, 0, im.width - e * 2, im.height, k - .5, 0, w - k * 2 + 1, h); b.drawImage(im, 0, 0, e, im.height, 0, 0, k, h); b.drawImage(im, im.width - e, 0, e, im.height, w - k, 0, k, h); }
+  const out = document.createElement('canvas'); out.width = body.width; out.height = body.height; const o = out.getContext('2d');
+  if (col) { o.shadowColor = col; o.shadowBlur = 5 * DPR; for (let i = 0; i < 4; i++) o.drawImage(body, 0, 0); o.shadowBlur = 12 * DPR; o.drawImage(body, 0, 0); }
+  else { o.shadowColor = '#000000b0'; o.shadowBlur = 5 * DPR; o.shadowOffsetY = 3 * DPR; }
+  o.drawImage(body, 0, 0); out.m = m; out.w = w; out.h = h; return plates[id] = out;
+}
+const labelPx = type => (type === 'dot' ? 30 : type === 'pair' ? 27 : type === 'boss' ? 22 : 25) * clamp(W / 900, .78, 1.08);
+function labelBox(f) { // width and height of the whole plate
+  const px = labelPx(f.type), kind = plateOf(f), n = f.type === 'boss' ? lines(f.txt) : null; cx.font = font(px); const tw = n ? Math.max(...n.map(l => cx.measureText(l.s).width)) : cx.measureText(f.txt).width;
+  if (kind === 'key') return [Math.max(tw + px * .9, px * 1.72), px * 1.68];
+  const h = n ? px * 1.28 * n.length + px * 2.15 : px * (kind === 'pair' ? 1.8 : 1.95); return [tw + 2 * Math.min(h * PLATE[kind], 46) + (n ? 8 : 2), h];
+}
+function lines(txt) { // phrases wrap by words; o keeps the offset of each line
+  const out = [{ s: '', o: 0 }]; let o = 0;
+  for (const w of txt.split(' ')) { let l = out.at(-1); if (l.s && l.s.length + w.length > 17) { out.push({ s: '', o }); l = out.at(-1); } l.s += w + '␣'; o += w.length + 1; }
+  out.at(-1).s = out.at(-1).s.slice(0, -1); return out;
+}
+function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
+function placeLabels(foes) { // the target first, then the closest; the others step aside so that no word is covered
+  const placed = [];
+  for (const f of foes) {
+    const [w, h] = labelBox(f);
+    const above = fy(f) - foeH(f) * (f.sprite === 'imp' || f.sprite === 'ghost' ? 1.14 : 1.03) - h / 2 - 4, under = f.type === 'boss' && above < h / 2 + 60; // no room above a far boss: the plate hangs beside it
+    const y = under ? fy(f) - foeH(f) * .55 : Math.max(h / 2 + 60, above), side = x => clamp(x, w / 2 + 6, W - w / 2 - 6), off = foeH(f) * .4 + w / 2, home = side(fxp(f) + (under ? off : 0));
+    const free = x => !placed.some(r => Math.abs(r.x - x) < (r.w + w) / 2 + 6 && Math.abs(r.y - y) < (r.h + h) / 2 + 4);
+    const x = [home, ...(under ? [side(fxp(f) - off)] : []), ...placed.flatMap(r => [r.x - (r.w + w) / 2 - 7, r.x + (r.w + w) / 2 + 7]).map(side).sort((a, b) => Math.abs(a - home) - Math.abs(b - home))].find(free) ?? home;
+    placed.push({ x, y, w, h }); f.lx = f.lx === undefined ? x : f.lx + (x - f.lx) * .2; f.ly = f.ly === undefined || f.type !== 'boss' ? y : f.ly + (y - f.ly) * .12;
+  }
+}
+function drawLabel(f, on) {
+  const px = labelPx(f.type), ls = f.type === 'boss' ? lines(f.txt) : [{ s: f.txt, o: 0 }], [w, h] = labelBox(f), lh = px * 1.28;
+  const x = f.lx, y = f.ly, next = f.txt[f.i] ?? '', col = FCOL[fingerOf(next)], kind = plateOf(f), im = plate(on && kind === 'word' ? 'lit' : kind, w, h, on ? col : '');
+  if (on) glow(x, y, w * .7, col, .3);
+  if (im) cx.drawImage(im, x - im.w / 2 - im.m, y - im.h / 2 - im.m, im.width / DPR, im.height / DPR); else { cx.fillStyle = '#f8edd3'; rr(cx, x - w / 2, y - h / 2, w, h, 9); cx.fill(); }
+  if (f.fade) cx.globalAlpha = clamp(.55 + Math.sin(now / 420 + f.seed) * .75, .07, 1);
+  cx.font = font(px); cx.textBaseline = 'middle'; cx.textAlign = 'left';
+  ls.forEach((l, n) => {
+    let tx = x - cx.measureText(l.s).width / 2; const ty = y + lh * (n - (ls.length - 1) / 2) + 1;
+    [...l.s].forEach((c, k) => {
+      const i = l.o + k, cw = cx.measureText(c).width, cur = on && i === f.i;
+      if (cur) { cx.fillStyle = col + 'b0'; rr(cx, tx - 2, ty - px * .56, cw + 4, px * 1.12, 5); cx.fill(); }
+      cx.fillStyle = i < f.i ? '#2a180c3a' : '#24140a'; cx.fillText(c, tx, ty); tx += cw;
+    });
+  });
+  cx.globalAlpha = 1;
+}
+
+/* ---------- scene ---------- */
+const DUSK = ['#2c5a3a', '#4b4a68', '#17424a'];
+function fieldBox(ch) { // the picture is laid so that its horizon meets the horizon of the field; a slight squeeze keeps more of the sky
+  const { hor } = FIELD[ch], k = Math.max(W / 1536, horY / (1024 * hor * .8), (wallY - horY + 20) / (1024 * (1 - hor) * .8)), sy = k * .8;
+  return { k, sy, x: (W - 1536 * k) / 2, y: horY - 1024 * hor * sy };
+}
+function background(ch) {
+  if (!bgCache[ch]) {
+    const b = document.createElement('canvas'), im = IMG['field' + ch], q = fieldBox(ch); b.width = W * DPR; b.height = (wallY + 10) * DPR; const c = b.getContext('2d'); c.scale(DPR, DPR);
+    c.fillStyle = DUSK[ch]; c.fillRect(0, 0, W, H); if (!ready(im)) return b;
+    c.drawImage(im, q.x, q.y, 1536 * q.k, 1024 * q.sy);
+    const g = c.createLinearGradient(0, wallY - 130, 0, wallY); g.addColorStop(0, '#0a102000'); g.addColorStop(1, '#0a102090'); c.fillStyle = g; c.fillRect(0, wallY - 130, W, 140);
+    bgCache[ch] = b;
+  }
+  return bgCache[ch];
+}
+const WALL_UP = () => clamp(wallY * .13, 34, 78); // how high the parapet rises over the desk
+function table() { // the parapet and the mage's desk with the keyboard, painted in front of the monsters
+  if (!desk) {
+    const b = document.createElement('canvas'), up = WALL_UP(), top = wallY - up, hh = H - wallY; b.width = W * DPR; b.height = (H - top) * DPR; const c = b.getContext('2d'); c.scale(DPR, DPR); c.translate(0, -top);
+    c.fillStyle = '#23130d'; c.fillRect(0, wallY + 6, W, hh); if (!['wall', 'wood', 'propsL', 'propsR'].every(n => ready(IMG[n]))) return b;
+    c.drawImage(IMG.wood, 0, wallY, W, hh + 2);
+    const pk = Math.max(.42, hh / 520), pw = 270 * pk, room = kx + u * .3; // the things on the desk stand only where there is room beside the keys
+    for (const [n, side] of [['propsL', 0], ['propsR', 1]]) {
+      const t = document.createElement('canvas'); t.width = 270; t.height = 860; const q = t.getContext('2d'); q.drawImage(IMG[n], 0, 0); q.globalCompositeOperation = 'destination-in';
+      const g = q.createLinearGradient(side ? 270 : 0, 0, side ? 0 : 270, 0); g.addColorStop(0, '#000'); g.addColorStop(.66, '#000'); g.addColorStop(1, '#0000'); q.fillStyle = g; q.fillRect(0, 0, 270, 860);
+      const z = Math.min(1, room / (pw * .7)); if (z > .45) c.drawImage(t, side ? W - pw * z : 0, wallY + 8, pw * z, 860 * pk * z);
+    }
+    const g = c.createRadialGradient(W / 2, wallY + hh * .5, hh * .3, W / 2, wallY + hh * .5, W * .62); g.addColorStop(0, '#0a050300'); g.addColorStop(1, '#0a0503a0'); c.fillStyle = g; c.fillRect(0, wallY, W, hh);
+    const wh = (up + 16) , ww = 926 * wh / 152, n = Math.ceil(W / ww / 2) + 1; // the wall is repeated from the middle, every second piece mirrored
+    c.fillStyle = '#00000070'; c.fillRect(0, wallY + 12, W, 9);
+    for (let i = -n; i <= n; i++) { c.save(); c.translate(W / 2 + i * ww, top); if (i % 2) c.scale(-1, 1); c.drawImage(IMG.wall, -ww / 2 - .5, 0, ww + 1, wh); c.restore(); }
+    desk = b;
+  }
+  return desk;
+}
+const drops = Array.from({ length: 90 }, (_, i) => [(i * 137.5 % 100) / 100, (i * 61.8 % 100) / 100, .5 + (i % 7) / 9]);
+function weather(ch) { // lights breathe, rain falls over the pass, a far storm flashes now and then
+  if (!ready(IMG['field' + ch])) return;
+  const q = calmMotion ? 0 : now / 1000, b = fieldBox(ch);
+  FIELD[ch].lights.forEach(([x, y, r, col], i) => { const fl = ch === 2 && col === '#3fe0d0' ? .3 + .14 * Math.sin(q * 1.3 + i) : .34 + .1 * Math.sin(q * 9 + i * 2) + .07 * Math.sin(q * 23 + i * 5); glow(b.x + x * b.k, b.y + y * b.sy, r * b.k * 1.5, col, fl); });
+  if (ch === 1 && !calmMotion) {
+    cx.strokeStyle = '#cdd8ff'; cx.lineWidth = 1.2; cx.globalAlpha = .26; cx.beginPath();
+    for (const [a, o, z] of drops) { const y = ((o + q * 1.5 * z) % 1) * wallY, x = ((a - q * .22 * z) % 1 + 1) % 1 * W, l = 20 * z; cx.moveTo(x, y); cx.lineTo(x - l * .3, y + l); } cx.stroke(); cx.globalAlpha = 1;
+    const f = q % 7.3; if (f < .32) { cx.globalAlpha = .22 * Math.abs(Math.sin(f * 26)) * (1 - f / .32); cx.fillStyle = '#d9ccff'; cx.fillRect(0, 0, W, wallY); cx.globalAlpha = 1; glow(b.x + 1030 * b.k, b.y + 190 * b.sy, 260 * b.k, '#c9b0ff', .8 * (1 - f / .32)); }
+  }
+}
+const motes = Array.from({ length: 34 }, (_, i) => ({ x: (i * 137.5 % 100) / 100, y: (i * 61.8 % 100) / 100, s: .4 + (i % 5) / 5, p: i * 1.7 }));
+function ambient(ch) {
+  const q = calmMotion ? 0 : now / 1000, col = ['#ffd890', '#ffab6b', '#7ff0dc'][ch];
+  for (const m of motes) { const x = (m.x + Math.sin(q * .2 * m.s + m.p) * .03 + q * .004 * m.s) % 1 * W, y = (((m.y - q * .012 * m.s) % 1) + 1) % 1 * wallY; glow(x, y, 5 + m.s * 7, col, .18 + .32 * Math.max(0, Math.sin(q * 1.4 + m.p))); }
+}
+function drawMage() {
+  const h = mageH() * .95, power = G ? clamp(G.combo / 40, 0, 1) : .3, y = wallY + 16;
+  glow(W / 2, y - h * .45, h * (.6 + power * .4), '#ffb86b', .1 + power * .35);
+  cx.fillStyle = '#00000066'; cx.beginPath(); cx.ellipse(W / 2, y - 3, h * .22, h * .035, 0, 0, TAU); cx.fill(); drawRig('mage', magePose(), W / 2, y, h);
+  const [sx, sy] = staffTip(); glowPulse *= .88; glow(sx, sy, h * (.17 + power * .14 + glowPulse * .3), '#ffd48a', .7);
+}
+function drawCircle() { // the magic circle the runes gather in
+  if (!G) return; const [x, y] = staffTip(), n = runes.filter(r => !r.go).length, tgt = n || G.book ? 1 : 0;
+  G.circ = (G.circ || 0) + (tgt - (G.circ || 0)) * .18; if (G.circ < .03) return;
+  const R = (38 + Math.min(n, 9) * 3.4) * clamp(wallY / 540, .7, 1.2) * G.circ, q = now / 900, col = G.book ? '#e9c8ff' : ELEMENT[G.kind] || ELEMENT.spark;
+  glow(x, y, R * 2.2, col, .22 * G.circ); if (!ready(IMG.fx_circle)) return;
+  const r = R * 1.85, d = cx.createRadialGradient(x, y, 0, x, y, R * 1.4); d.addColorStop(0, '#1a0d2ecc'); d.addColorStop(.8, '#1a0d2e99'); d.addColorStop(1, '#1a0d2e00'); // a dusky disc, so the runes are seen on a bright sky
+  cx.save(); cx.globalAlpha = G.circ; cx.fillStyle = d; cx.beginPath(); cx.arc(x, y, R * 1.4, 0, TAU); cx.fill(); cx.translate(x, y); cx.rotate(q); cx.drawImage(IMG.fx_circle, -r, -r, r * 2, r * 2); cx.restore();
+}
+function drawRunes() {
+  const [sx, sy] = staffTip(), R0 = clamp(wallY / 540, .7, 1.2); cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  runes = runes.filter(r => !(r.go && now - r.go > 140));
+  const n = runes.filter(r => !r.go).length, R = (38 + Math.min(n, 9) * 3.4) * R0;
+  for (const r of runes) {
+    const k = clamp((now - r.born) / 240, 0, 1), e = 1 - (1 - k) ** 3, a = r.slot / r.len * TAU - Math.PI / 2 + now / 900, g = r.go > 0 && now > r.go ? 1 - (now - r.go) / 140 : 1;
+    const tx = sx + Math.cos(a) * R * g, ty = sy + Math.sin(a) * R * g, x = r.x + (tx - r.x) * e + Math.sin(e * Math.PI) * (r.x < W / 2 ? -40 : 40), y = r.y + (ty - r.y) * e, px = (k < 1 ? 34 - 14 * e : 20) * R0;
+    glow(x, y, px * 1.3, r.col, .5 * g); if (k < 1) bits.length < 400 && Math.random() < .5 && bits.push({ x, y, vx: rnd(-20, 20), vy: 30, g: 0, r: 2.4, l: .7, d: 2.2, col: r.col });
+    cx.globalAlpha = g; cx.font = font(px, 800); cx.lineJoin = 'round'; cx.lineWidth = 5; cx.strokeStyle = '#1a0d2ed0'; cx.strokeText(r.ch.toUpperCase(), x, y); cx.fillStyle = '#fffaf0'; cx.fillText(r.ch.toUpperCase(), x, y); cx.globalAlpha = 1;
+  }
+}
+function drawShots() {
+  for (const s of shots) {
+    const k = clamp((now - s.born) / s.dur, 0, 1), x1 = fxp(s.foe), y1 = fy(s.foe) - foeH(s.foe) * .45, col = ELEMENT[s.kind];
+    if (s.kind === 'bolt') { if (!s.done) { s.done = 1; lightning(s.x0, s.y0, x1, y1); } continue; }
+    let x = s.x0 + (x1 - s.x0) * k + Math.sin(k * Math.PI) * 46 * s.side, y = s.y0 + (y1 - s.y0) * k - Math.sin(k * Math.PI) * 30, r = { spark: 13, fire: 30, ice: 24 }[s.kind] || 30;
+    if (s.kind === 'meteor') { x = x1 + (1 - k) * W * .34; y = -80 + (y1 + 80) * k * k; r = 74; }
+    const im = IMG['fx_' + s.kind], an = s.px === undefined ? Math.atan2(y1 - s.y0, x1 - s.x0) : Math.atan2(y - s.py, x - s.px); s.px = x; s.py = y;
+    glow(x, y, r * 2.2, col, s.kind === 'meteor' ? .2 : .45);
+    if (im && ready(im)) { const z = r * (s.kind === 'meteor' ? 4.2 : 3.9 - 1.5 * k); cx.save(); cx.translate(x, y); cx.rotate(an + (s.kind === 'meteor' ? -.25 : 0)); cx.drawImage(im, -z * 1.5, -z, z * 2, z * 2); cx.restore(); }
+    else glow(x, y, r * .8, '#fff6dc', 1);
+    const far = s.kind === 'meteor' ? r * 1.6 : 0; // sparks of a meteor start behind the rock
+    for (let i = 0; i < (far ? 3 : 2) && bits.length < 400; i++) bits.push({ x: x - Math.cos(an) * far + rnd(-r, r) * .4, y: y - Math.sin(an) * far + rnd(-r, r) * .4, vx: rnd(-30, 30), vy: rnd(-50, 10), g: 0, r: far ? 7 : r * .22, l: .8, d: 2.6, col });
+  }
+  shots = shots.filter(s => now - s.born < s.dur);
+  cx.lineJoin = 'round';
+  for (const b of bolts) {
+    const a = clamp((b.until - now) / b.ms, 0, 1), n = Math.max(5, Math.hypot(b.x1 - b.x0, b.y1 - b.y0) / 26 | 0), pts = [[b.x0, b.y0]];
+    for (let i = 1; i < n; i++) pts.push([b.x0 + (b.x1 - b.x0) * i / n + rnd(-13, 13), b.y0 + (b.y1 - b.y0) * i / n + rnd(-13, 13)]); pts.push([b.x1, b.y1]);
+    for (const [w, c, o] of [[11, b.col, .28], [5, b.col, .8], [2, '#ffffff', 1]]) { cx.globalAlpha = a * o; cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); pts.forEach(p => cx.lineTo(p[0], p[1])); cx.stroke(); }
+    cx.globalAlpha = 1; glow(b.x1, b.y1, 46, b.col, a);
+  }
+  bolts = bolts.filter(b => now < b.until);
+}
+function drawFx(dt) {
+  for (const p of pics) { p.l -= dt * p.d; const im = IMG[p.img]; if (p.l <= 0 || !ready(im)) continue; const e = 1 - p.l, z = p.r * (.45 + .75 * e ** .4); cx.save(); cx.translate(p.x, p.y); cx.rotate(p.a); cx.globalAlpha = Math.min(1, p.l * 1.7); cx.drawImage(im, -z, -z, z * 2, z * 2); cx.restore(); } pics = pics.filter(p => p.l > 0);
+  for (const b of bits) { b.x += b.vx * dt; b.y += b.vy * dt; b.vy += b.g * dt; b.l -= dt * b.d; if (b.l > 0) glow(b.x, b.y, b.r * 2.6, b.col, b.l); } bits = bits.filter(b => b.l > 0);
+  for (const r of rings) { r.l -= dt * r.d; if (r.l <= 0) continue; const e = 1 - r.l; cx.globalAlpha = r.l; cx.strokeStyle = r.col; cx.lineWidth = 6 * r.l + 1; cx.beginPath(); cx.ellipse(r.x, r.y, r.r0 + (r.r - r.r0) * e ** .5, (r.r0 + (r.r - r.r0) * e ** .5) * .55, 0, 0, TAU); cx.stroke(); } rings = rings.filter(r => r.l > 0); cx.globalAlpha = 1;
+  if (now < gust) { const k = 1 - (gust - now) / 700; cx.strokeStyle = '#e4fff0'; cx.lineCap = 'round'; for (let i = 0; i < 16; i++) { const x = (i + .5) / 16 * W + Math.sin(i * 7) * 30, y = wallY - (wallY - horY) * ((k * 1.5 + i * .13 % .5) % 1.2); cx.globalAlpha = .55 * Math.sin(k * Math.PI); cx.lineWidth = 3; cx.beginPath(); cx.moveTo(x, y + 70); cx.quadraticCurveTo(x + 26, y + 34, x + 4, y); cx.stroke(); } cx.globalAlpha = 1; }
+  if (G?.ward > 0) { const p = .5 + .2 * Math.sin(now / 300); cx.strokeStyle = '#ffd98a'; for (let i = 0; i < Math.min(3, G.ward); i++) { cx.globalAlpha = p; cx.lineWidth = 3; cx.beginPath(); cx.ellipse(W / 2, wallY + 14, W * .5 - i * 14, 64 - i * 12, 0, Math.PI, TAU); cx.stroke(); } cx.globalAlpha = p * .16; cx.fillStyle = '#ffd98a'; cx.beginPath(); cx.ellipse(W / 2, wallY + 14, W * .5, 64, 0, Math.PI, TAU); cx.fill(); cx.globalAlpha = 1; }
+  for (const f of floats) { f.l -= dt * 1.2; if (f.l <= 0) continue; f.y -= dt * 46; cx.globalAlpha = Math.min(1, f.l * 2); cx.font = font(26, 800); cx.textAlign = 'center'; cx.lineWidth = 6; cx.strokeStyle = '#0b1a1e'; cx.lineJoin = 'round'; cx.strokeText(f.txt, f.x, f.y); cx.fillStyle = f.col; cx.fillText(f.txt, f.x, f.y); } floats = floats.filter(f => f.l > 0); cx.globalAlpha = 1;
+  if (flash) { flash.l -= dt * 1.8; if (flash.l > 0) { cx.globalAlpha = flash.l; cx.fillStyle = flash.col; cx.fillRect(0, 0, W, wallY); cx.globalAlpha = 1; } else flash = null; }
+  shake = Math.max(0, shake - dt);
+}
+
+/* ---------- keyboard ---------- */
+function hintState() { // which key is asked for and how strongly it is shown
+  const want = wanted(), code = want ? codeOf[low(want)] : null, idle = G ? now - Math.max(G.lastKey, G.errAt) : 0, erred = !!G && now - G.errAt < 1600;
+  let a = !want ? 0 : S.hints === 1 || G.mode === 'drill' ? 1 : S.hints === 2 ? 0 : Math.max(want === ' ' ? .25 : 1 - conf(want), idle > 2200 ? 1 : 0);
+  if (erred && want) a = 1;
+  return { want, code, a, erred, fi: code ? FINGER[code] : -1 };
+}
+const caps = {};
+function keyCap(w, h, tint) { // a stone key of any width: the ends keep their shape, the middle is stretched; tint = the lit one in the colour of the finger
+  const id = [w | 0, h | 0, tint, DPR].join(), im = IMG[tint ? 'keyon' : 'key']; if (caps[id] || !ready(im)) return caps[id];
+  const b = document.createElement('canvas'); b.width = w * DPR; b.height = h * DPR; const c = b.getContext('2d'), e = im.width * .3, k = b.height / im.height * e;
+  const stone = () => { c.drawImage(im, 0, 0, e, im.height, 0, 0, k, b.height); c.drawImage(im, e, 0, im.width - e * 2, im.height, k - .5, 0, b.width - k * 2 + 1, b.height); c.drawImage(im, im.width - e, 0, e, im.height, b.width - k, 0, k, b.height); };
+  stone(); const shape = document.createElement('canvas'); shape.width = b.width; shape.height = b.height; shape.getContext('2d').drawImage(b, 0, 0);
+  if (tint) { c.globalCompositeOperation = 'color'; c.fillStyle = tint; c.fillRect(0, 0, b.width, b.height); } // the stone takes the exact hue of the finger
+  c.globalCompositeOperation = 'multiply'; c.fillStyle = tint || '#7f859c'; c.fillRect(0, 0, b.width, b.height); c.globalCompositeOperation = 'destination-in'; c.drawImage(shape, 0, 0);
+  return caps[id] = b;
+}
+function keyboard(h) {
+  cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  const g = Math.max(2, u * .05), r = u * .17, soft = G?.book && !G.book.sel ? new Set(G.book.items.filter(x => x.ok).map(x => codeOf[x.txt[0]])) : null;
+  const cap = (c, txt) => {
+    const [x, y, w, hh] = keyRect[c], age = G ? now - (G.press[c] ?? -9e9) : 9e9, dn = age < 110 ? 3 : 0, bad = G && now - (G.flash[c] ?? -9e9) < 260, col = FCOL[FINGER[c]];
+    const inPlay = !G || c === 'Space' || c.startsWith('Shift') || G.known.has(charAt[c]);
+    let hot = c === h.code || (h.want && isCap(h.want) && c === shiftFor(h.want)) ? h.a : 0; if (soft?.has(c)) hot = .7;
+    const put = (tint, a) => { const im = keyCap(w - g * 2 + 2, hh - g * 2 + 2, tint); if (im && a > 0) { cx.globalAlpha = a; cx.drawImage(im, x + g - 1, y + g - 1 + dn, w - g * 2 + 2, hh - g * 2 + 2); } };
+    cx.globalAlpha = .55; cx.fillStyle = '#080403'; rr(cx, x + g, y + g + 4, w - g * 2, hh - g * 2, r); cx.fill();
+    put(bad ? '#e2473c' : '', inPlay ? 1 : .5);
+    if (inPlay) { cx.fillStyle = col; cx.globalAlpha = .75; cx.fillRect(x + w * .3, y + hh - g - u * .15 + dn, w * .4, 3); }
+    if (hot) { put(col, hot); cx.globalAlpha = 1; glow(x + w / 2, y + hh / 2, Math.min(w, u * 2.4) * (.95 + .12 * Math.sin(now / 180)), col, hot * .3); }
+    if (age < 260 && !bad) { const k = age / 260; cx.globalAlpha = 1 - k; cx.strokeStyle = col; cx.lineWidth = 3 * (1 - k) + 1; rr(cx, x + g - k * 9, y + g - k * 9, w - g * 2 + k * 18, hh - g * 2 + k * 18, r + k * 6); cx.stroke(); glow(x + w / 2, y + hh / 2, u * .9, col, (1 - k) * .7); }
+    if (txt) {
+      const cf = !G || S.hints === 1 || G.mode === 'drill' || txt.length > 1 ? 0 : S.hints === 2 ? 1 : conf(txt), vis = Math.max(inPlay ? 1 - cf : .35, hot, h.erred ? .5 : 0);
+      cx.globalAlpha = vis; cx.fillStyle = hot > .45 ? '#10191b' : '#f4ead4'; cx.font = font(txt.length > 1 ? Math.max(11, u * .25) : u * .4); cx.fillText(txt.length > 1 ? txt : txt.toUpperCase(), x + w / 2, y + hh * (txt.length > 1 ? .47 : .37) + dn);
+    }
+    cx.globalAlpha = 1;
+    if (c === 'KeyF' || c === 'KeyJ') { cx.fillStyle = hot > .45 ? '#10191b' : '#f4ead4'; cx.fillRect(x + w / 2 - u * .12, y + hh * .74 + dn, u * .24, 3); }
+  };
+  ROWS.forEach(([, codes]) => codes.forEach(c => cap(c, charAt[c]))); cap('ShiftLeft', 'Shift'); cap('ShiftRight', 'Shift'); cap('Space', '');
+}
+
+/* ---------- hands ---------- */
+const tips = []; // fingertips 0-7, thumbs 8 and 9
+const litFingers = {};
+function litFinger(i, col) { // the busy finger glows in its colour from the tip down
+  const id = i + col; if (litFingers[id]) return litFingers[id];
+  const im = IMG['finger' + i], b = document.createElement('canvas'); b.width = im.width; b.height = im.height; const c = b.getContext('2d'); c.drawImage(im, 0, 0);
+  for (const [mode, a] of [['color', 'ff'], ['multiply', '88']]) { const g = c.createLinearGradient(0, 0, 0, b.height); g.addColorStop(0, col + a); g.addColorStop(.55, col + a); g.addColorStop(1, col + '00'); c.globalCompositeOperation = mode; c.fillStyle = g; c.fillRect(0, 0, b.width, b.height); }
+  c.globalCompositeOperation = 'destination-in'; c.drawImage(im, 0, 0); return litFingers[id] = b;
+}
+function hands(h, dt) {
+  if (!S.hands || !G) return;
+  const rest = c => { const [x, y] = keyMid(c); return [x, y + u * .2]; }, base = f => f < 8 ? rest(HOME[f]) : [W / 2 - u * .5 + (f === 8 ? -u * 1.1 : u * 1.1), ky + 4.5 * u];
+  if (!tips.length) for (let f = 0; f < 10; f++) tips.push([...base(f), 0]);
+  const goal = [], live = [], hit = [];
+  for (let f = 0; f < 10; f++) goal.push(base(f));
+  if (h.a > .3 && h.fi >= 0) { const f = h.fi === 8 ? 9 : h.fi; goal[f] = h.fi === 8 ? goal[9] : rest(h.code); live[f] = h.a; if (isCap(h.want)) { const c = shiftFor(h.want), s = c === 'ShiftLeft' ? 0 : 7, m = keyMid(c); goal[s] = [m[0] + (s ? -u * .4 : u * .4), m[1]]; live[s] = h.a; } }
+  for (const c in G.press) { const age = now - G.press[c]; if (age < 170 && keyRect[c]) { const f = FINGER[c] === 8 ? 9 : FINGER[c]; if (f !== 9) goal[f] = rest(c); live[f] = 1; hit[f] = Math.sin(age / 170 * Math.PI); } }
+  const k = 1 - Math.exp(-dt * 26);
+  tips.forEach((p, f) => { p[0] += (goal[f][0] - p[0]) * k; p[1] += (goal[f][1] - p[1]) * k; p[2] += ((live[f] || 0) - p[2]) * k; });
+  if (!ready(IMG.palm)) return;
+  const c = hx, oy = ky - u, sc = u * .0046, lit = []; c.setTransform(DPR, 0, 0, DPR, 0, -oy * DPR); c.clearRect(0, oy, W, H - oy + 2);
+  for (const side of [0, 1]) {
+    // the glove follows the busy finger a little; q mirrors the left hand into the right one
+    const q = side ? -1 : 1, own = side ? [7, 6, 5, 4, 9] : [0, 1, 2, 3, 8], mid = base(own[2]); let sx = 0, sy = 0;
+    for (const f of own) { const b = base(f); sx += (tips[f][0] - b[0]) * .22; sy += (tips[f][1] - b[1]) * .22; }
+    const turn = .2 * q, X = mid[0] - q * u * .3 + sx, Y = ky + u * 4.12 + sy, cs = Math.cos(turn), sn = Math.sin(turn);
+    const at = (x, y) => { const dx = (x - 459) * sc * q, dy = (y - 540) * sc; return [X + dx * cs - dy * sn, Y + dx * sn + dy * cs]; };
+    own.forEach((f, i) => {
+      const [jx, jy, px, py] = RIG[i], [ax, ay] = at(jx, jy), [x, y] = tips[f], L = Math.hypot(px - jx, py - jy), im = IMG['finger' + i], down = hit[f] || 0;
+      const put = (g, pic) => { g.save(); g.translate(ax, ay); g.rotate(Math.atan2(x - ax, ay - y)); g.scale(q * sc * (i === 4 ? .92 : 1) * (1 - .06 * down), Math.hypot(x - ax, y - ay) / L * (1 - .05 * down)); g.drawImage(pic, -80, -80 - L); g.restore(); };
+      if (ready(im)) { put(c, im); if (tips[f][2] > .04) lit.push([put, i, FCOL[f > 7 ? 8 : f], tips[f][2], x, y]); }
+    });
+    c.save(); c.translate(X, Y); c.rotate(turn); c.scale(q * sc, sc); c.drawImage(IMG.palm, PALM_AT[0] - 459, PALM_AT[1] - 540); c.restore();
+  }
+  cx.globalAlpha = .62 + .16 * Math.min(1, h.a); cx.drawImage(layer, 0, oy, W, H - ky + u); cx.globalAlpha = 1;
+  for (const [put, i, col, a, x, y] of lit) { glow(x, y, u * 1.05, col, a * .55); cx.globalAlpha = a; put(cx, litFinger(i, col)); cx.globalAlpha = 1; glow(x, y, u * .5, col, a * .35); }
+  // the key to press stays readable: its letter and a ring are drawn above the hand
+  if (h.a > .3 && h.code) {
+    const mark = (code, txt, col) => { const [x, y, w, hh] = keyRect[code], g = Math.max(2, u * .05), beat = calmMotion ? 0 : Math.sin(now / 160) * 1.5; cx.globalAlpha = h.a; cx.strokeStyle = '#fffaf0'; cx.lineWidth = 3; rr(cx, x + g - 2 - beat, y + g - 2 - beat, w - g * 2 + 4 + beat * 2, hh - g * 2 + 1 + beat * 2, u * .2); cx.stroke(); if (txt) { cx.fillStyle = col; rr(cx, x + w / 2 - u * .23, y + hh * .36 - u * .24, u * .46, u * .46, u * .13); cx.fill(); cx.fillStyle = '#10191b'; cx.font = font(u * .42, 800); cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(txt.toUpperCase(), x + w / 2, y + hh * .37); } cx.globalAlpha = 1; };
+    mark(h.code, h.want === ' ' ? '' : low(h.want), FCOL[h.fi]); if (isCap(h.want)) mark(shiftFor(h.want), '', FCOL[0]);
+  }
+  if (h.a > .5 && G.mode === 'wave' && h.fi >= 0) { cx.font = font(Math.max(13, u * .28), 500); cx.textAlign = 'left'; cx.fillStyle = '#f4ead4'; const s = t().fingers[h.fi]; if (kx + u * 11.6 + cx.measureText(s).width < W - 4) cx.fillText(s, kx + u * 11.6, ky + u * 4.45); }
+}
+
+/* ---------- menu picture ---------- */
+function drawTitle() {
+  const im = IMG.title; cx.fillStyle = '#1b1430'; cx.fillRect(0, 0, W, H); if (!ready(im)) return;
+  const k = Math.max(W / 1536, H / 1024), x = W - 1536 * k, y = (H - 1024 * k) * .12, q = calmMotion ? 0 : now / 1000; cx.drawImage(im, x, y, 1536 * k, 1024 * k);
+  TITLE.lights.forEach(([a, b, r, col], i) => glow(x + a * k, y + b * k, r * k * 1.4, col, .3 + .08 * Math.sin(q * 7 + i * 2) + .06 * Math.sin(q * 19 + i * 5)));
+  for (let i = 0; i < 46; i++) { // sparks run along the stream of runes from the crystal to the left
+    const t = ((q * .05 * (1 + i % 3 * .3) + i * .618) % 1), sx = 1010 - 930 * t, sy = 90 + 130 * t * t + Math.sin(t * 9 + i) * (14 + 40 * t); glow(x + sx * k, y + sy * k, (5 + i % 4 * 3) * k, '#ffd27a', Math.sin(t * Math.PI) * (.45 + .4 * Math.sin(q * 5 + i)));
+  }
+}
+
+/* ---------- frame ---------- */
+function draw(dt = .016) {
+  if (!G) return drawTitle();
+  const ch = G.chapter;
+  cx.save(); if (shake) cx.translate(rnd(-9, 9) * shake, rnd(-9, 9) * shake);
+  cx.drawImage(background(ch), 0, 0, W, wallY + 10); weather(ch); ambient(ch); const front = () => { const up = wallY - WALL_UP(); cx.drawImage(table(), 0, up, W, H - up); };
+  if (G) {
+    const target = G.lock || (G.mode === 'wave' && !G.book && nearest());
+    ghosts = ghosts.filter(f => now < f.deadAt + DIE);
+    for (const f of [...G.foes, ...ghosts].sort((a, b) => a.p - b.p)) {
+      drawFoe(f);
+    }
+    front(); drawMage(); drawCircle(); drawShots();
+    if (G.book) { cx.fillStyle = '#0a1720a0'; cx.fillRect(0, 0, W, wallY + 14); }
+    else { const order = [...G.foes].sort((a, b) => (b === target) - (a === target) || b.p - a.p); placeLabels(order); order.reverse().forEach(f => drawLabel(f, f === target)); }
+  }
+  drawFx(dt); const h = hintState(); keyboard(h); hands(h, dt); drawRunes();
+  cx.restore();
+}
