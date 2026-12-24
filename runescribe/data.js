@@ -85,6 +85,8 @@ const BAD = /fuc|fuk|fag|dic|dik|nig|cum|cun|shit|tit|cock|slut|rape|хуй|ху
 
 // Chapters of the campaign: first stage index of each one
 const CHAPTERS = [0, 5, 11];
+// The mage's trial: a short run for those who can already type. One act per chapter: [sparks, pairs, words, longest word]
+const TRIAL = { acts: [[8, 6, 10, 5], [5, 7, 16, 7], [3, 5, 20, 9]], book: ['frost', 'storm', 'meteor'] };
 const chapterOf = i => (i >= CHAPTERS[2] ? 2 : i >= CHAPTERS[1] ? 1 : 0);
 
 // The spell book. after = levels that must be won first; len = letters in the incantation

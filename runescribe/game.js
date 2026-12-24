@@ -36,33 +36,86 @@ function snd(kind) {
 
 /* ---------- a run ---------- */
 const PERKS = Object.keys(T.ru.perks), FLOW = [15, 30, 50];
+const HOWTO = -4;
 const LIFE = () => S.diff.hearts, endlessLife = () => LIFE() > 20;
 const stageKeys = i => [...STAGES[S.lang][i]];
 const lastStage = () => STAGES[S.lang].length - 1;
 const nextUp = () => { const i = Array.from({ length: lastStage() + 1 }, (_, n) => P().stars[n] >= 1).indexOf(false); return i < 0 ? lastStage() : i; }; // the first lesson that is not won yet
 const openTo = () => S.open ? lastStage() : nextUp();
 const wonMost = () => Math.max(...['en', 'uk'].map(l => S[l].stars.filter(x => x >= 1).length));
-const hasSpell = id => !!S.open || wonMost() >= SPELLS[id].after;
+const allSpells = () => !!G?.trial || G?.i === HOWTO; // the trial and the replay of the first steps lend their own book
+const hasSpell = id => !!S.open || allSpells() || wonMost() >= SPELLS[id].after;
 const spellLv = id => S.spells[id] || 1;
-const myBook = () => S.book.filter(hasSpell).slice(0, 3);
+const myBook = () => (allSpells() ? TRIAL.book : S.book.filter(hasSpell)).slice(0, 3);
+const lastWave = () => G.endless ? 0 : G.trial ? TRIAL.acts.length : 4;
 const kindOf = f => f.type === 'dot' ? 'spark' : f.type === 'pair' ? 'bolt' : f.type === 'boss' ? 'meteor' : f.cap ? 'ice' : 'fire';
 const flowTier = () => FLOW.filter(n => G.combo >= n).length;
 
 function base(i, mode) {
   G = {
-    i, endless: i === -1, hall: mode === 'hall', known: null, caps: false, focus: [], chapter: 0, mode, wave: 0, hp: LIFE(), mana: 20, ward: 0, book: null, foes: [], queue: [], events: [], total: 1, done: 0,
+    i, endless: i === -1, trial: i === -3, hall: mode === 'hall', known: null, caps: false, focus: [], chapter: 0, mode, wave: 0, hp: LIFE(), mana: 20, ward: 0, book: null, foes: [], queue: [], events: [], total: 1, done: 0,
     spawnT: 0, lock: null, kind: 'spark', combo: 0, best: 0, ok: 0, err: 0, typeMs: 0, lastHit: 0, lastKey: now, lastKill: -9e9, perks: {}, flash: {}, press: {}, errAt: -9e9, paused: false, kills: 0,
   };
-  clearFx(); $('#menu').hidden = true; $('#hud').hidden = false; $('#card').hidden = $('#book').hidden = $('#note').hidden = true; document.activeElement?.blur?.();
+  clearFx(); $('#menu').hidden = true; $('#hud').hidden = false; $('#card').hidden = $('#book').hidden = $('#note').hidden = $('#tip').hidden = $('#coach').hidden = true; document.activeElement?.blur?.();
   document.body.classList.add('run');
 }
-function start(i) { // i = -1 is the endless siege
+function start(i) { // i = -1 is the endless siege, -3 the mage's trial, -4 the first steps alone
   base(i, 'drill');
+  if (i === HOWTO) { Object.assign(G, learned()); return teach(['hands', 'spark', 'word', 'book', 'cast']); }
+  const steps = [...(S.did.base ? [] : i === 0 ? ['hands', 'spark', 'word'] : ['spark', 'word']), ...(S.did.book || !myBook().length ? [] : ['book', 'cast'])];
+  if (steps.length) { Object.assign(G, G.trial ? allLetters() : G.endless ? learned(3) : knownUpTo(i)); return teach(steps); }
+  if (G.trial) { Object.assign(G, allLetters()); return nextWave(); }
   Object.assign(G, G.endless ? learned(3) : knownUpTo(i));
   G.focus = G.endless ? weakest(G.known, 4) : stageKeys(i).filter(c => c !== '^');
   if (!G.focus.length) G.focus = weakest(G.known, 4);
   G.chapter = G.endless ? 0 : chapterOf(i); G.finale = !G.endless && (CHAPTERS.includes(i + 1) || i === lastStage());
   hud(); if (G.endless) nextWave(); else drill();
+}
+
+/* ---------- first steps: real monsters that stand and wait ---------- */
+function teach(steps) { G.tutor = { steps, n: -1 }; G.focus = []; G.chapter = Math.max(0, G.i >= 0 ? chapterOf(G.i) : 0); nextStep(); }
+const lessonNow = () => G?.tutor?.steps[G.tutor.n];
+function nextStep() {
+  const T1 = G.tutor; T1.n++; T1.wait = false; const now1 = lessonNow(); G.lock = null; gather();
+  if (!now1) return endSteps();
+  const put = (type, txt, p, side) => { spawn({ type, txt }); Object.assign(G.foes.at(-1), { p, v: .008, x: W / 2 + side * W }); }; // below the coach and apart from each other
+  if (now1 === 'hands') { G.mode = 'drill'; G.seq = [...HOME.map(c => charAt[c]), ' ']; G.si = 0; } else G.mode = 'wave';
+  if (now1 === 'spark') { const l = letters(G.known).sort(() => rnd() - .5); [0, 1, 2].forEach(i => put('dot', l[i % l.length], .62 + i * .06, [-.3, .3, -.14][i])); }
+  if (now1 === 'word') { put('pair', genPair(G), .72, -.22); put('word', genWord(G, 5, null, 3), .68, .24); }
+  if (now1 === 'book') { G.foes = []; G.mana = 100; const used = new Set(); [-.32, .32, -.14].forEach((x, i) => put('word', genWord(G, 5, used, 3), .8 - i * .03, x)); }
+  G.lastKey = G.lastHit = now; hud(); drawCoach();
+}
+function endSteps() {
+  const { steps } = G.tutor, i = G.i; if (steps.includes('spark')) S.did.base = 1; if (steps.includes('book')) S.did.book = 1; save(); $('#coach').hidden = true;
+  if (i === HOWTO) toMenu(); else start(i);
+}
+function drawCoach() {
+  const c = $('#coach'), k = G.tutor, s = lessonNow(); if (!s || G.book || G.paused) { c.hidden = true; return; }
+  c.hidden = false; const [a, b] = t().steps[s], all = k.steps.filter(x => x !== 'cast');
+  c.innerHTML = `<div class="dots">${all.map((x, i) => `<i class="${i <= all.indexOf(s === 'cast' ? 'book' : s) ? 'on' : ''}"></i>`).join('')}</div><h2>${a}</h2><p>${b}</p>${s === 'hands' ? `<div class="seq">${G.seq.map((x, i) => `<i class="${i < G.si ? 'ok' : i === G.si ? 'cur' : ''}">${x === ' ' ? '␣' : esc(x)}</i>`).join('')}</div>` : ''}<small>${t().skipSteps} <kbd>Enter</kbd></small>`;
+}
+
+/* ---------- advice: which spell fits this very moment ---------- */
+const FITS = { danger: ['wind', 'frost', 'ward', 'storm', 'meteor'], hurt: ['heal'], crowd: ['storm', 'meteor', 'frost', 'wind'], boss: ['meteor', 'frost', 'wind', 'storm'], full: ['storm', 'meteor', 'frost', 'wind', 'ward'], ready: ['frost', 'wind', 'storm', 'meteor', 'ward'] };
+function advice() {
+  if (G.mode !== 'wave' || !G.foes.length) return null;
+  const can = myBook().filter(id => G.mana >= SPELLS[id].cost && !(id === 'ward' && G.ward)); if (!can.length) return null;
+  const ms = msNow(), slow = Math.pow(.88, G.perks.fuse || 0); let work = 0, late = false;
+  for (const f of [...G.foes].sort((a, b) => b.p - a.p)) { // is there time to type everybody before they reach the wall?
+    work += (f.txt.length - f.i) * ms + 300; const left = (1 - f.p) / (f.v * slow) * 1000 + Math.max(0, f.frozen - now); if (f.p > .3 && left < work * 1.05) late = true;
+  }
+  const lord = G.foes.find(f => f.type === 'boss');
+  const why = { danger: late, hurt: !endlessLife() && G.hp <= LIFE() / 2, crowd: G.foes.length > 3 || (G.foes.length === 3 && G.mana >= 45), boss: lord && lord.p > .3 && lord.txt.length - lord.i > 8 && !(lord.frozen > now), full: G.mana >= 70 && (G.foes.length > 1 || lord), ready: S.casts < 3 };
+  for (const k in FITS) if (why[k]) { const id = (k === 'danger' && G.foes.length > 2 ? ['storm', ...FITS[k]] : FITS[k]).find(x => can.includes(x)); if (id) return { id, why: k }; }
+  return null;
+}
+function drawTip() { // a few times a second; a shown tip stays for a moment so it can be read
+  const box = $('#tip'), old = G.tip, urgent = a => a && (a.why === 'danger' || a.why === 'hurt');
+  let a = !S.tips || G.tutor || G.book || G.mode !== 'wave' ? null : advice();
+  if (a && old && old.id === a.id && old.why === a.why) a = old; else if (old && a && now - old.at < 1500 && !urgent(a)) a = old;
+  if (a && !$('#note').hidden) { if (urgent(a)) { $('#note').hidden = true; noteT = 0; } else a = null; }
+  if (a === old) return; G.tip = a; box.hidden = !a; if (!a) return; a.at ??= now;
+  box.className = urgent(a) ? 'hot' : ''; box.innerHTML = `<kbd>${t().space}</kbd><img src="${pictureUrl('icon' + SPELLS[a.id].icon)}" alt=""><div><small>${t().why[a.why]}</small><b>${t().spells[a.id][0]}</b><span>${t().spells[a.id][1]}</span></div>`;
 }
 
 function drill() {
@@ -72,6 +125,7 @@ function drill() {
   G.si = 0; G.lastKey = now; drawDrill();
 }
 function drawDrill() {
+  if (G.tutor) return drawCoach();
   const k = stageKeys(G.i), cap = k[0] === '^', c = $('#card');
   c.className = 'drill'; c.hidden = false;
   const keys = cap ? `<div style="--c:${FCOL[0]}"><b>Shift</b>${esc(t().shiftGo)}</div>`
@@ -81,29 +135,38 @@ function drawDrill() {
 }
 
 /* ---------- waves ---------- */
-const msNow = () => msPerChar(G.known);
+// the trial knows nothing about the player yet, so it follows the speed of this very run
+const msNow = () => !G.trial ? msPerChar(G.known) : S.diff.adapt ? clamp((G.typeMs + 330 * 20) / (G.ok + 20), 130, 900) * P().ease : 330;
 function nextWave() {
   G.mode = 'wave'; G.wave++; G.guard = G.perks.guard ? 1 : 0; $('#card').hidden = true;
   if (G.endless) { G.focus = weakest(G.known, 4); G.chapter = Math.floor((G.wave - 1) / 4) % 3; }
   const q = [], used = new Set(), add = (type, txt) => q.push({ type, txt });
   const single = () => { const c = Math.random() < .7 ? weighted(G.focus, need) : weighted([...G.known], need); return G.caps && !G.endless && Math.random() < .5 && /\p{L}/u.test(c) ? c.toUpperCase() : c; };
+  if (G.trial) { G.chapter = G.wave - 1; G.caps = G.finale = G.wave === lastWave(); }
   const more = clamp(650 / msNow(), 1, 1.8) * S.diff.density, x = k => Math.max(2, Math.round(k * more)), word = m => add('word', dress(G, genWord(G, m, used))); // quick typists get longer waves
-  if (G.endless) {
+  if (G.trial) {
+    const [dots, pairs, words, len] = TRIAL.acts[G.wave - 1], n = k => Math.max(2, Math.round(k * S.diff.density * clamp(330 / msNow(), .7, 1.5)));
+    for (let i = 0; i < n(dots); i++) add('dot', weighted(letters(G.known), need));
+    for (let i = 0; i < n(pairs); i++) add('pair', genPair(G));
+    for (let i = 0; i < n(words); i++) word(len);
+    add('boss', genPhrase(G));
+  } else if (G.endless) {
     for (let i = 0; i < Math.round((7 + G.wave) * S.diff.density); i++) { const r = Math.random(); r < .2 ? add('dot', single()) : r < .45 ? add('pair', genPair(G)) : word(9); }
     if (G.wave % 3 === 0) add('boss', genPhrase(G));
   } else if (G.wave === 1) for (let i = 0; i < x(14); i++) add('dot', single());
   else if (G.wave === 2) for (let i = 0; i < x(12); i++) add('pair', genPair(G));
   else if (G.wave === 3) for (let i = 0; i < x(9); i++) i % 4 === 3 ? add('pair', genPair(G)) : word(6);
   else { for (let i = 0; i < x(4); i++) word(7); add('boss', genPhrase(G)); }
-  Object.assign(G, { queue: q, total: q.length, done: 0, spawnT: .5, lock: null, lastKey: now, owed: 0, group: G.endless || G.wave > 1 ? 3 : 2 });
-  G.load = (G.endless ? .65 + G.wave * .055 : [0, .62, .7, .78, .84][G.wave]) * Math.sqrt(S.diff.density);
-  say(`${t().wave} ${G.wave}${G.endless ? '' : ': ' + t().waves[G.wave - 1]}`, 1900); snd('go'); hud();
+  Object.assign(G, { queue: q, total: q.length, done: 0, spawnT: .5, lock: null, lastKey: now, owed: 0, group: G.endless || G.trial || G.wave > 1 ? 3 : 2 });
+  G.load = (G.trial ? [0, .72, .8, .88][G.wave] : G.endless ? .65 + G.wave * .055 : [0, .62, .7, .78, .84][G.wave]) * Math.sqrt(S.diff.density);
+  say(G.trial ? t().chapters[G.chapter][0] : `${t().wave} ${G.wave}${G.endless ? '' : ': ' + t().waves[G.wave - 1]}`, 1900);
+  if (G.trial && G.wave === 1) later(1900, () => say(t().trialGo, 4200)); snd('go'); hud();
 }
 function spriteFor(it) {
   if (it.type === 'boss') return 'boss' + G.chapter;
   if (it.type === 'dot') return Math.random() < .7 ? 'slime' : 'imp';
   if (it.type === 'pair') return Math.random() < .6 ? 'goblin' : 'imp';
-  if (!it.cap && (G.i >= 7 || G.endless) && Math.random() < .16) return 'ghost';
+  if (!it.cap && (G.i >= 7 || G.endless || G.trial) && Math.random() < .16) return 'ghost';
   return it.txt.length > 5 ? 'golem' : 'skeleton';
 }
 function spawn(extra) {
@@ -117,14 +180,14 @@ function spawn(extra) {
   x = W / 2 + (x - W / 2) * clamp((W * .86) / (u * 13), 1, 1.7); if (it.type === 'boss') x = W / 2;
   else if (Math.abs(x - W / 2) < W * .11) x = W / 2 + (x < W / 2 || (x === W / 2 && Math.random() < .5) ? -1 : 1) * W * .11; // nobody hides behind the mage
   x = clamp(x, Math.min(wide, W / 2), Math.max(W - wide, W / 2));
-  const k = G.endless ? 3.8 / (1 + G.wave * .07) : [0, 3.4, 3.1, 2.8, 2.6][G.wave] + (G.i < 3 ? .8 : 0);
+  const k = G.endless ? 3.8 / (1 + G.wave * .07) : [0, 3.4, 3.1, 2.8, 2.6][G.wave] + (G.i < 3 && !G.trial ? .8 : 0);
   const time = (it.type === 'boss' ? clamp(work * k * .85, G.endless ? 5000 : 9000, 90000) : clamp(work * k, G.endless ? Math.max(1500, 5200 - G.wave * 260) : 5500, 28000)) / S.diff.speed, sprite = spriteFor(it);
   G.foes.push({ ...it, i: 0, x, p: 0, v: 1000 / time, seed: rnd(9), hit: -9e9, slow: 0, frozen: 0, born: now, sprite, fade: sprite === 'ghost', phases: it.type === 'boss' && G.finale ? 1 : 0, callT: 6 });
   if (it.type === 'boss') { say(t().bosses[G.chapter], 2600); snd('hurt'); quake(.4); }
   if (extra) return;
   // monsters come in groups: members follow closely, then a rest long enough to clear them
   G.owed += work / G.load / 1000;
-  if (--G.group > 0) G.spawnT = clamp(work / 2600, .6, 1.6); else { G.spawnT = G.owed; G.owed = 0; G.group = G.i === 0 && G.wave === 1 ? 1 : G.wave < 3 && !G.endless ? 2 : 3 + (G.endless ? Math.floor(G.wave / 5) : 0); }
+  if (--G.group > 0) G.spawnT = clamp(work / 2600, .6, 1.6); else { G.spawnT = G.owed; G.owed = 0; G.group = G.i === 0 && G.wave === 1 ? 1 : G.wave < 3 && !G.endless && !G.trial ? 2 : 3 + (G.endless ? Math.floor(G.wave / 5) : 0); }
 }
 const nearest = () => G.foes.reduce((a, f) => !a || f.p > a.p ? f : a, null);
 const bookLeft = () => G.book.items.filter(x => x.ok && x.txt.startsWith(G.book.sel));
@@ -134,6 +197,7 @@ function wanted() { // the character the player should type now
   if (G.mode === 'hall') return G.lines[G.li]?.[G.ci] || '';
   if (G.mode !== 'wave') return '';
   if (G.book) return G.book.sel ? bookLeft()[0].txt[G.book.sel.length] : '';
+  if (G.tutor && ['book', 'cast'].includes(lessonNow())) return lessonNow() === 'book' ? ' ' : '';
   const f = G.lock || nearest(); return f ? f.txt[f.i] : '';
 }
 
@@ -141,13 +205,15 @@ function wanted() { // the character the player should type now
 function press(e) {
   const code = normCode(e.code); G.press[code] = now;
   if (G.mode === 'wave' && G.book) return pressBook(e, code);
+  if (lessonNow() === 'book') { if (code === 'Space') { openBook(); G.tutor.n++; drawCoach(); } return; }
+  if (lessonNow() === 'cast') return;
   const want = wanted();
-  if (G.mode === 'wave' && code === 'Space' && want !== ' ') { if (now - G.lastKill > 600) openBook(); return; } // a habitual space right after a word is harmless
+  if (G.mode === 'wave' && code === 'Space' && want !== ' ') { if (now - G.lastKill > (G.tip ? 250 : 600)) openBook(); return; } // a habitual space right after a word is harmless
   if (!want) return;
   if (G.mode !== 'wave') {
     if (!matches(want, e)) return bad(want, code);
     good(want, null, code);
-    if (G.mode === 'drill') { if (++G.si >= G.seq.length) { gather(); nextWave(); } else drawDrill(); } else hallNext();
+    if (G.mode === 'drill') { if (++G.si >= G.seq.length) { gather(); if (G.tutor) nextStep(); else nextWave(); } else drawDrill(); } else hallNext();
     return;
   }
   const f = G.lock ||= G.foes.filter(x => matches(x.txt[x.i], e)).sort((a, b) => b.p - a.p)[0] || null;
@@ -190,7 +256,7 @@ function finishWord(f, gap) {
 const others = f => G.foes.filter(o => o !== f && o !== G.lock).sort((a, b) => b.p - a.p);
 const later = (ms, f) => G.events.push({ at: now + ms, f });
 const pushAll = v => G.foes.forEach(f => { f.p = Math.max(0, f.p - v); });
-const addMana = v => { const was = G.mana, min = Math.min(...myBook().map(id => SPELLS[id].cost)); G.mana = Math.min(100, G.mana + v * (G.perks.spring ? 1.5 : 1)); if (!G.told && was < min && G.mana >= min && G.mode === 'wave') { G.told = 1; say(t().openBook, 3200); } };
+const addMana = v => { const was = G.mana, min = Math.min(...myBook().map(id => SPELLS[id].cost)); G.mana = Math.min(100, G.mana + v * (G.perks.spring ? 1.5 : 1)); if (!G.told && !S.tips && was < min && G.mana >= min && G.mode === 'wave') { G.told = 1; say(t().openBook, 3200); } };
 function slay(f, kind) {
   G.foes = G.foes.filter(x => x !== f); if (G.lock === f) G.lock = null; G.done++; G.kills++; G.lastKill = now;
   const d = castShot(kind, f); f.deadAt = now + d; ghosts.push(f); later(d, () => { impact(kind, f); snd(kind); });
@@ -216,14 +282,15 @@ function openBook() {
   if (G.mana < Math.min(...ids.map(id => SPELLS[id].cost))) return say(t().noMana, 1100);
   const used = new Set(), first = new Set(), g = { ...G, focus: weakest(G.known, 4), caps: false };
   const word = ([a, b]) => { let w; for (let i = 0; i < 40; i++) { w = genWord(g, b, null, a); if (w.length < a) w = genFake(g, a); if (!used.has(w) && (i > 25 || !first.has(w[0]))) break; } used.add(w); first.add(w[0]); return w; };
-  G.book = { sel: '', items: ids.map(id => ({ id, txt: word(SPELLS[id].len), ok: G.mana >= SPELLS[id].cost })) };
-  gather(); snd('book'); $('#note').hidden = true; drawBook();
+  const best = G.tutor ? null : advice();
+  G.book = { best, sel: '', items: ids.map(id => ({ id, txt: word(SPELLS[id].len), ok: G.mana >= SPELLS[id].cost })) };
+  gather(); snd('book'); $('#note').hidden = $('#tip').hidden = true; G.tip = null; drawBook();
 }
-function closeBook() { G.book = null; $('#book').hidden = true; gather(); G.lastKey = now; }
+function closeBook() { G.book = null; $('#book').hidden = true; gather(); G.lastKey = now; if (lessonNow() === 'cast') { G.tutor.n--; drawCoach(); } }
 function drawBook() {
   const b = $('#book'), k = G.book; b.hidden = false;
-  b.innerHTML = `<div class="pages">${k.items.map(x => { const on = x.ok && x.txt.startsWith(k.sel); return `<div class="sp ${on ? '' : 'off'}" style="--c:${SPELLS[x.id].col}"><img src="${pictureUrl('icon' + SPELLS[x.id].icon)}" alt=""><b>${t().spells[x.id][0]}</b><small>${t().spells[x.id][1]}</small>
-    <span class="inc">${[...x.txt].map((c, i) => `<i class="${on && i < k.sel.length ? 'ok' : on && i === k.sel.length ? 'cur' : ''}">${esc(c)}</i>`).join('')}</span><em>${t().mana} ${SPELLS[x.id].cost}</em></div>`; }).join('')}</div><p>${t().bookHint}</p>`;
+  b.innerHTML = `<div class="pages">${k.items.map(x => { const on = x.ok && x.txt.startsWith(k.sel); return `<div class="sp ${on ? '' : 'off'} ${x.id === k.best?.id ? 'best' : ''}" style="--c:${SPELLS[x.id].col}">${x.id === k.best?.id ? `<u>${t().why[k.best.why]}</u>` : ''}<img src="${pictureUrl('icon' + SPELLS[x.id].icon)}" alt=""><b>${t().spells[x.id][0]}</b><small>${t().spells[x.id][1]}</small>
+    <span class="inc">${[...x.txt].map((c, i) => `<i class="${on && i < k.sel.length ? 'ok' : on && i === k.sel.length ? 'cur' : ''}">${esc(c)}</i>`).join('')}</span><em>${t().mana} ${SPELLS[x.id].cost}</em></div>`; }).join('')}</div><p>${G.tutor ? t().steps.cast[1] : t().bookHint}</p>`;
 }
 function pressBook(e, code) {
   if (code === 'Space') return closeBook();
@@ -232,10 +299,10 @@ function pressBook(e, code) {
   const ch = hit[0].txt[n], gap = now - G.lastHit; learn(ch, true, n ? gap : 0); if (n) learnPair(G.book.sel.at(-1) + ch, gap); logDay(Math.min(gap, 2000), true);
   G.lastKey = G.lastHit = now; G.ok++; G.typeMs += Math.min(gap, 2000); G.combo++; G.best = Math.max(G.best, G.combo); G.errAt = -9e9; snd('key');
   G.book.sel += ch; runeUp(ch, code, n, hit[0].txt.length);
-  const done = hit.find(x => x.txt === G.book.sel); if (done) { closeBook(); cast(done.id); } else drawBook(); hud();
+  const done = hit.find(x => x.txt === G.book.sel); if (done) { if (G.tutor) { G.tutor.n = G.tutor.steps.length; later(1800, () => { G.foes = []; endSteps(); }); } closeBook(); cast(done.id); } else drawBook(); hud();
 }
 function cast(id) {
-  const L = spellLv(id), sp = SPELLS[id], [x, y] = staffTip(); G.mana -= sp.cost; G.castAt = now; ring(x, y, 240, sp.col, 1.6); burst(x, y, sp.col, 40, 320, 60, 5); flash = { col: sp.col, l: .3 }; say(t().spells[id][0], 1200);
+  const L = spellLv(id), sp = SPELLS[id], [x, y] = staffTip(); G.mana -= sp.cost; S.casts++; G.castAt = now; ring(x, y, 240, sp.col, 1.6); burst(x, y, sp.col, 40, 320, 60, 5); flash = { col: sp.col, l: .3 }; say(t().spells[id][0], 1200);
   if (id === 'frost') { snd('ice'); G.foes.forEach(f => { f.frozen = now + 2500 + 1000 * L; impact('ice', f); }); }
   if (id === 'wind') { snd('wind'); gust = now + 700; pushAll(.22 + .08 * L); }
   if (id === 'storm') { snd('bolt'); [...G.foes].sort((a, b) => b.p - a.p).slice(0, 2 + L).forEach((f, i) => later(i * 130, () => { lightning(fxp(f), -20, fxp(f), fy(f) - foeH(f) * .4, ELEMENT.bolt, 320); impact('bolt', f); quake(.15); erase(f, 2, 'bolt'); hud(); })); }
@@ -268,32 +335,34 @@ const cpm = () => G.typeMs > 1500 ? Math.round(G.ok / (G.typeMs / 60000)) : 0;
 const figs = a => a.map(([v, s]) => `<div><b>${v}</b><span>${s}</span></div>`).join('');
 function finish(win) {
   const had = Object.keys(SPELLS).filter(hasSpell); if (G.book) closeBook();
-  G.mode = 'end'; G.foes = []; G.queue = []; G.win = win; snd(win ? 'win' : 'hurt'); G.cardAt = now;
+  $('#tip').hidden = true; G.mode = 'end'; G.foes = []; G.queue = []; G.win = win; snd(win ? 'win' : 'hurt'); G.cardAt = now;
   const a = Math.floor(acc() * 100), p = P(); let stars = 0;
   if (G.endless) p.best = Math.max(p.best, G.wave);
+  else if (G.trial) { if (win) p.trial = Math.max(p.trial, cpm()); }
   else if (win && !G.hall) { stars = a >= 98 ? 3 : a >= 95 ? 2 : a >= 90 ? 1 : 0; p.stars[G.i] = Math.max(p.stars[G.i] || 0, stars); }
   if (G.i >= 0) p.ease = win ? Math.max(1, p.ease - .1) : Math.min(1.8, p.ease + .15);
-  const gems = Math.round(G.hall ? (a >= 90 ? 12 : 5) : G.kills * .4 + stars * 8 + (G.endless ? G.wave * 3 : 0)); S.gems += gems;
+  const gems = Math.round(G.hall ? (a >= 90 ? 12 : 5) : G.kills * .4 + stars * 8 + (G.trial && win ? 20 : 0) + (G.endless ? G.wave * 3 : 0)); S.gems += gems;
   const got = Object.keys(SPELLS).filter(id => hasSpell(id) && !had.includes(id)); got.forEach(id => { if (S.book.length < 3 && !S.book.includes(id)) S.book.push(id); });
   save();
-  G.next = win && stars && G.i < lastStage() ? G.i + 1 : G.i;
+  G.next = G.trial ? (win ? -1 : -3) : win && stars && G.i < lastStage() ? G.i + 1 : G.i;
   const weak = weakest([...G.known].filter(x => learned().known.has(x)), 3).map(x => x.toUpperCase()), c = $('#card'); c.className = ''; c.hidden = false;
-  c.innerHTML = `<h2>${G.hall ? t().hallDone : G.endless ? t().over : win ? t().win : t().lose}</h2>${win && !G.hall ? `<div class="st">${starHtml(stars)}</div>` : ''}
-    <div class="fig">${figs([...(G.endless ? [[G.wave, t().reached]] : []), [a + '%', t().acc], [cpm(), t().cpm], [G.best, t().combo], ['+' + gems, t().gems]])}</div>
+  c.innerHTML = `<h2>${G.hall ? t().hallDone : G.endless ? t().over : win ? t().win : t().lose}</h2>${win && !G.hall && !G.trial ? `<div class="st">${starHtml(stars)}</div>` : ''}
+    <div class="fig">${figs([...(G.endless ? [[G.wave, t().reached]] : G.trial ? [[Math.round(cpm() / 5), t().wpm]] : []), [a + '%', t().acc], [cpm(), t().cpm], [G.best, t().combo], ['+' + gems, t().gems]])}</div>
     ${got.map(id => `<div class="got"><img src="${pictureUrl('icon' + SPELLS[id].icon)}" alt=""><span><small>${t().learned}</small><b>${t().spells[id][0]}</b>${t().spells[id][1]}</span></div>`).join('')}
-    <p>${G.endless || G.hall ? '' : !win ? t().loseTip : !stars ? t().low : stars > 1 ? t().great : t().good}</p><p class="hint">${t().weak}: <b>${esc(weak.join('  '))}</b></p>
-    <div class="go"><button class="main" id="cGo">${G.next !== G.i ? t().next : t().again} <kbd>Enter</kbd></button>${G.hall ? '' : `<button class="alt" id="cWeak">${t().trainWeak}</button>`}<button class="alt" id="cMenu">${t().menu} <kbd>Esc</kbd></button></div>`;
+    <p>${G.trial && win ? t().trialWon : G.endless || G.hall ? '' : !win ? t().loseTip : !stars ? t().low : stars > 1 ? t().great : t().good}</p><p class="hint">${t().weak}: <b>${esc(weak.join('  '))}</b></p>
+    <div class="go"><button class="main" id="cGo">${G.trial && win ? t().siege : G.next !== G.i ? t().next : t().again} <kbd>Enter</kbd></button>${G.hall || (G.trial && !win) ? '' : `<button class="alt" id="cWeak">${t().trainWeak}</button>`}<button class="alt" id="cMenu">${t().menu} <kbd>Esc</kbd></button></div>`;
 }
 function pause(on) {
   if (!G || G.mode === 'end' || G.mode === 'perk') return;
-  G.paused = on; const c = $('#card');
-  if (!on) { G.lastKey = G.lastHit = now; if (G.mode === 'drill') drawDrill(); else if (G.mode === 'hall') drawHall(); else c.hidden = true; return; }
+  G.paused = on; const c = $('#card'); $('#tip').hidden = true; G.tip = null;
+  if (G.tutor) drawCoach();
+  if (!on) { G.lastKey = G.lastHit = now; if (G.tutor) c.hidden = true; else if (G.mode === 'drill') drawDrill(); else if (G.mode === 'hall') drawHall(); else c.hidden = true; return; }
   c.className = ''; c.hidden = false;
-  c.innerHTML = `<h2>${t().pause}</h2><p class="hint">${t().release}</p><div class="go"><button class="main" id="cGo">${t().resume} <kbd>Enter</kbd></button><button class="alt" id="cMenu">${t().quit}</button></div>`;
+  c.innerHTML = `<h2>${t().pause}</h2><p class="hint">${t().release}</p><div class="go"><button class="main" id="cGo">${t().resume} <kbd>Enter</kbd></button><button class="alt" id="cMenu">${t().quit}</button></div><div class="snds"><span>${t().music}</span>${seg('music', t().musicV, S.music)}<span>${t().sound}</span>${seg('mute', [t().on, t().off], S.mute)}</div>`;
 }
 function toMenu() {
   if (G?.i >= 0) sel = G.mode === 'end' ? G.next : G.i;
-  G = null; clearFx(); save(); $('#hud').hidden = $('#card').hidden = $('#note').hidden = $('#book').hidden = true; document.body.classList.remove('run'); menu();
+  G = null; clearFx(); save(); $('#hud').hidden = $('#card').hidden = $('#note').hidden = $('#book').hidden = $('#tip').hidden = $('#coach').hidden = true; document.body.classList.remove('run'); menu();
 }
 function cardGo() { if (G.paused) pause(false); else if (G.mode === 'end') G.hall ? hall(G.hallKind) : start(G.endless ? -1 : G.next); }
 
@@ -312,9 +381,9 @@ let noteT = 0;
 function say(s, ms) { if (!G || G.mode !== 'wave') return; const n = $('#note'); n.textContent = s; n.hidden = false; noteT = now + ms; }
 function hud() {
   $('#hearts').innerHTML = G.hall ? '' : endlessLife() ? '<i></i><b>∞</b>' : Array.from({ length: LIFE() }, (_, i) => `<i class="${i < G.hp ? '' : 'off'}"></i>`).join('');
-  $('#wv b').textContent = G.hall ? t().hall : G.mode === 'drill' ? `${t().level} ${G.i + 1}` : `${t().wave} ${G.wave}${G.endless ? '' : ' / 4'}`;
-  $('#wv s').style.width = (G.hall ? (G.li / G.lines.length) * 100 : G.mode === 'drill' ? 0 : G.done / G.total * 100) + '%';
-  const book = !G.hall && myBook().length > 0, m = $('#mana'); m.hidden = !book; if (book) { $('#mana s').style.width = G.mana + '%'; $('#mana b').textContent = `${t().mana} ${Math.floor(G.mana)}`; m.className = G.mana >= Math.min(...myBook().map(id => SPELLS[id].cost)) ? 'full' : ''; }
+  $('#wv b').textContent = G.tutor ? t().howto : G.hall ? t().hall : G.mode === 'drill' ? `${t().level} ${G.i + 1}` : `${t().wave} ${G.wave}${G.endless ? '' : ' / ' + lastWave()}`;
+  $('#wv s').style.width = (G.tutor ? Math.max(0, G.tutor.n) / G.tutor.steps.length * 100 : G.hall ? (G.li / G.lines.length) * 100 : G.mode === 'drill' ? 0 : G.done / G.total * 100) + '%';
+  const book = !G.hall && myBook().length > 0, m = $('#mana'); m.hidden = !book; if (book) { $('#mana s').style.width = G.mana + '%'; const can = G.mana >= Math.min(...myBook().map(id => SPELLS[id].cost)); $('#mana b').innerHTML = `${t().mana} ${Math.floor(G.mana)}${can ? ` <kbd>${t().space}</kbd>` : ''}`; m.className = can ? 'full' : ''; }
   $('#hCombo').textContent = G.combo; $('#hAcc').textContent = Math.floor(acc() * 100) + '%'; $('#hCpm').textContent = cpm();
   const l = document.querySelectorAll('.num span'); [t().combo, t().acc, t().cpm].forEach((s, i) => { l[i].textContent = s; });
 }
@@ -327,9 +396,11 @@ const UIS = ['uk', 'ru', 'en'], SPEEDS = [.5, .7, 1, 1.2, 1.5], DENS = [.6, .8, 
 const nearIdx = (a, v) => a.reduce((b, x, i) => Math.abs(x - v) < Math.abs(a[b] - v) ? i : b, 0);
 const keyHtml = i => { const k = STAGES[S.lang][i]; return k === '^' ? 'Shift' : esc([...k].join(' ').toUpperCase()); };
 function journey() {
-  const lim = openTo(), n = lastStage() + 1, siege = S.open || won() >= 4;
+  const lim = openTo(), n = lastStage() + 1, siege = S.open || won() >= 4 || P().trial;
   return CHAPTERS.map((from, c) => { const to = Math.min(CHAPTERS[c + 1] ?? n, n); return `<section class="chap" data-c="${c}"><div class="ct"><img src="${pictureUrl('boss' + c)}" alt="" class="${from > lim ? 'dim' : ''}" style="background-image:url(${pictureUrl('field' + c)})"><div><h2>${t().chapters[c][0]}</h2><p>${t().chapters[c][1]}</p></div></div>
     <div class="path">${Array.from({ length: to - from }, (_, k) => { const i = from + k; return `<button data-i="${i}" ${i > lim ? 'disabled' : ''} aria-pressed="${i === sel}" aria-label="${t().level} ${i + 1}">${keyHtml(i)}<span class="st">${starHtml(P().stars[i] || 0)}</span></button>`; }).join('')}</div></section>`; }).join('')
+    + `<section class="chap siege"><div><h2>${t().howto}</h2><p>${t().howtoNote}</p></div><button class="alt" id="bHow">${t().show}</button></section>`
+    + `<section class="chap siege"><div><h2>${t().trial}</h2><p>${t().trialNote}${P().trial ? ` ${t().trialBest} ${Math.round(P().trial / 5)}.` : ''}</p></div><button class="alt" id="bTrial">${t().play}</button></section>`
     + `<section class="chap siege"><div><h2>${t().siege}</h2><p>${siege ? t().siegeNote + (P().best ? ` ${t().best} ${P().best}.` : '') : t().siegeLock}</p></div><button class="alt" id="bSiege" ${siege ? '' : 'disabled'}>${t().play}</button></section>`;
 }
 function grimoire() {
@@ -344,7 +415,7 @@ function difficulty() {
   return `<div class="cards">${t().presets.map(([a, b], i) => `<button data-preset="${i}" aria-pressed="${S.preset === i}"><b>${a}</b>${b}</button>`).join('')}</div>
   <div class="set"><div>${t().dSpeed}${seg('d.speed', SPEEDS.map(x => Math.round(x * 100) + '%'), nearIdx(SPEEDS, d.speed))}</div><div>${t().dDensity}${seg('d.density', DENS.map(x => Math.round(x * 100) + '%'), nearIdx(DENS, d.density))}</div>
   <div>${t().dHearts}${seg('d.hearts', HEARTS.map(x => x > 20 ? t().noLose : x), HEARTS.indexOf(d.hearts))}</div><div>${t().dMiss}${seg('d.miss', t().dMissV, d.miss)}</div><div>${t().dAdapt}${seg('d.adapt', [t().off, t().on], d.adapt)}</div>
-  <div>${t().hints}${seg('hints', t().hintsV, S.hints)}</div><div>${t().hands}${seg('hands', [t().off, t().on], S.hands)}</div>${S.lang === 'uk' ? `<div>${t().ap}${seg('ap', t().apV, S.ap)}</div>` : ''}<div>${t().order}${seg('open', t().orderV, S.open)}</div><div>${t().sound}${seg('mute', [t().on, t().off], S.mute)}</div></div>`;
+  <div>${t().hints}${seg('hints', t().hintsV, S.hints)}</div><div>${t().tips2}${seg('tips', [t().off, t().on], S.tips)}</div><div>${t().hands}${seg('hands', [t().off, t().on], S.hands)}</div>${S.lang === 'uk' ? `<div>${t().ap}${seg('ap', t().apV, S.ap)}</div>` : ''}<div>${t().order}${seg('open', t().orderV, S.open)}</div><div>${t().sound}${seg('mute', [t().on, t().off], S.mute)}</div><div>${t().music}${seg('music', t().musicV, S.music)}</div></div>`;
 }
 function progress() {
   const d = P().days, keys = Object.keys(d).sort(), rate = x => x && x.ms > 5000 ? Math.round(x.ok / (x.ms / 60000)) : 0, both = ['en', 'uk'].reduce((s, l) => s + (S[l].days[dayKey()]?.ms || 0), 0) / 60000;
@@ -356,18 +427,26 @@ function progress() {
   <div><h2>${t().slowPairs}</h2>${slow.length ? `<div class="prs">${slow.map(([p, ms]) => `<span><b>${esc(p)}</b>${ms} ms</span>`).join('')}</div>` : `<p class="hint">${t().noData}</p>`}</div></div>
   <div class="meth"><h2>${t().how}</h2>${t().method.map(([a, b]) => `<div><b>${a}</b>${b}</div>`).join('')}</div>`;
 }
+// the very first screen: learn from zero or prove yourself at once
+const welcome = () => `<main class="sheet first"><h2>${t().first}</h2><div class="cards">${[0, 1].map(i => `<button data-first="${i}"><img src="${pictureUrl(i ? 'boss2' : 'boss0')}" alt="" style="background-image:url(${pictureUrl(i ? 'field2' : 'field0')})"><b>${t().firstV[i][0]}</b><span>${t().firstV[i][1]}</span><kbd>${i ? charAt.KeyJ.toUpperCase() : charAt.KeyF.toUpperCase()}</kbd></button>`).join('')}</div><button class="skip" data-first="2">${t().firstSkip}</button></main>`;
+let greeted = false;
+function choose(i) { greeted = true; if (i === 2) menu(); else start(i ? -3 : 0); }
+const atWelcome = () => !G && !greeted && newcomer();
 function menu() {
   if (sel === null || sel > openTo()) sel = nextUp();
   const m = $('#menu'), top = m.scrollTop; m.hidden = false; document.documentElement.lang = S.ui; document.title = t().title;
   m.innerHTML = `<header><div><h1>${t().title}</h1><p>${t().lead}</p></div><div class="langs">${seg('lang', ['English', 'Українська'], S.lang === 'uk' ? 1 : 0, 'big')}${seg('ui', ['Укр', 'Рус', 'Eng'], UIS.indexOf(S.ui))}</div></header>
   ${matchMedia('(hover:none) and (pointer:coarse)').matches ? `<p class="warn">${t().touch}</p>` : ''}
-  <nav><div class="tabs">${t().tabs.map((x, i) => `<button data-t="${i}" aria-pressed="${i === tab}">${x}</button>`).join('')}</div><button class="main" id="bPlay">${t().play}: ${keyHtml(sel)} <kbd>Enter</kbd></button></nav><main class="sheet">${[journey, grimoire, hallPage, difficulty, progress][tab]()}</main>`;
+  ${atWelcome() ? welcome() : `<nav><div class="tabs">${t().tabs.map((x, i) => `<button data-t="${i}" aria-pressed="${i === tab}">${x}</button>`).join('')}</div><button class="main" id="bPlay">${t().play}: ${keyHtml(sel)} <kbd>Enter</kbd></button></nav><main class="sheet">${[journey, grimoire, hallPage, difficulty, progress][tab]()}</main>`}`;
   m.scrollTop = top;
 }
 $('#menu').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset, v = +d.v; let back = null;
   if (b.id === 'bPlay') return start(sel);
   if (b.id === 'bSiege') return start(-1);
+  if (b.id === 'bTrial') return start(-3);
+  if (b.id === 'bHow') return start(HOWTO);
+  if (d.first) return choose(+d.first);
   if (d.hall) return hall(+d.hall);
   if (d.t) { tab = +d.t; back = `[data-t="${d.t}"]`; $('#menu').scrollTop = 0; }
   if (d.i) { if (+d.i === sel && (e.detail === 0 || e.detail > 1)) return start(sel); sel = +d.i; back = `[data-i="${sel}"]`; }
@@ -382,7 +461,7 @@ $('#menu').addEventListener('click', e => {
   }
   setLayout(); save(); menu(); if (back) $(back)?.focus({ preventScroll: true });
 });
-$('#card').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.p) takePerk(+b.dataset.p); else if (b.id === 'cGo') cardGo(); else if (b.id === 'cMenu') toMenu(); else if (b.id === 'cWeak') hall(0); });
+$('#card').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.s) { S[b.dataset.s] = +b.dataset.v; save(); pause(true); } else if (b.dataset.p) takePerk(+b.dataset.p); else if (b.id === 'cGo') cardGo(); else if (b.id === 'cMenu') toMenu(); else if (b.id === 'cWeak') hall(0); });
 $('#bPause').addEventListener('click', e => { e.currentTarget.blur(); pause(!G.paused); });
 
 /* ---------- input ---------- */
@@ -397,9 +476,13 @@ addEventListener('pointerdown', () => { tabbed = false; }, true);
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'Tab') tabbed = !typing();
-  if (!G) { if (e.key === 'Enter' && !onButton(e)) { e.preventDefault(); if (!e.repeat) start(sel); } return; }
+  if (!G) {
+    const first = atWelcome() && !e.repeat ? { KeyF: 0, KeyJ: 1, Escape: 2 }[e.code] : undefined; if (first !== undefined) { e.preventDefault(); return choose(first); }
+    if (e.key === 'Enter' && !onButton(e)) { e.preventDefault(); if (!e.repeat) start(sel); } return;
+  }
   if (e.key === 'Escape') { e.preventDefault(); return G.mode === 'end' ? toMenu() : G.book && !G.paused ? closeBook() : pause(!G.paused); }
   if (G.paused || G.mode === 'end') { if (e.key === 'Enter' && !onButton(e)) { e.preventDefault(); if (!e.repeat && (G.paused || now - G.cardAt > 400)) cardGo(); } return; }
+  if (G.tutor && e.key === 'Enter') { e.preventDefault(); if (!e.repeat) { if (G.book) closeBook(); endSteps(); } return; }
   if (G.mode === 'perk') { const i = { KeyF: 0, Space: 1, KeyJ: 2 }[e.code]; if (i !== undefined) { e.preventDefault(); if (!e.repeat && now - G.cardAt > 700) takePerk(i); } return; }
   if (e.key === 'Tab' || e.key === 'Backspace') { e.preventDefault(); if (G.book) closeBook(); else if (G.lock) { G.lock = null; gather(); } return; }
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { G.shiftSide = e.code; G.press[e.code] = now; return; }
@@ -415,8 +498,9 @@ function step(dt) {
   now += dt * 1000;
   if (!G) return;
   if (noteT && now > noteT) { $('#note').hidden = true; noteT = 0; }
-  for (const e of G.events.filter(e => now >= e.at)) { G.events.splice(G.events.indexOf(e), 1); e.f(); }
+  const run = G; for (const e of run.events.filter(e => now >= e.at)) { run.events.splice(run.events.indexOf(e), 1); e.f(); if (G !== run) return; }
   if (G.mode !== 'wave') return;
+  if (now > (G.tipT || 0)) { G.tipT = now + 250; drawTip(); }
   const slow = G.book ? .12 : 1, d = dt * slow; // time almost stands still while the book is open
   G.spawnT -= d;
   if (G.queue.length && G.foes.length < 6) { if (!G.foes.length) G.spawnT = Math.min(G.spawnT, .35); if (G.spawnT <= 0) spawn(); }
@@ -426,12 +510,14 @@ function step(dt) {
     if (now < f.frozen) continue;
     f.p += f.v * d * k * (now < f.slow ? .6 : 1);
     if (f.type === 'boss' && G.finale && (f.callT -= d) <= 0 && G.foes.length < 3) { f.callT = clamp(msNow() * 14 / 1000, 5, 16); const c = letters(G.known).filter(c => !G.foes.some(o => low(o.txt[o.i]) === c)); if (c.length) { spawn({ type: 'dot', txt: weighted(c, need) }); G.total++; } }
+    if (G.tutor) f.p = Math.min(f.p, .84);
     if (f.p >= 1) breach(f);
     if (G.mode !== 'wave') return;
   }
-  if (!G.queue.length && !G.foes.length && !G.events.length) { if (G.book) closeBook(); if (!G.endless && G.wave >= 4) finish(true); else if (!G.endless && G.i === 0) nextWave(); else perkCard(); }
+  if (G.tutor) { if (['spark', 'word'].includes(lessonNow()) && !G.foes.length && !G.events.length) nextStep(); return; }
+  if (!G.queue.length && !G.foes.length && !G.events.length) { if (G.book) closeBook(); if (!G.endless && G.wave >= lastWave()) finish(true); else if (!G.endless && G.i === 0) nextWave(); else perkCard(); }
 }
 let last = 0;
-function frame(ts) { const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts; if (!G || !G.paused) step(dt); draw(G?.paused ? 0 : dt); requestAnimationFrame(frame); }
+function frame(ts) { const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts; if (!G || !G.paused) step(dt); draw(G?.paused ? 0 : dt); music(); requestAnimationFrame(frame); }
 resize(); menu(); requestAnimationFrame(frame);
-window.klyaksopad = { get G() { return G; }, get S() { return S; }, step, draw, wanted, start, hall, cast, finish, codeOf: () => codeOf }; // for checks from the console and tests
+window.klyaksopad = { get G() { return G; }, get S() { return S; }, step, draw, wanted, advice, start, hall, cast, finish, codeOf: () => codeOf }; // for checks from the console and tests

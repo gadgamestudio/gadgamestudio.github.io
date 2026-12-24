@@ -276,7 +276,7 @@ function drawFx(dt) {
 /* ---------- keyboard ---------- */
 function hintState() { // which key is asked for and how strongly it is shown
   const want = wanted(), code = want ? codeOf[low(want)] : null, idle = G ? now - Math.max(G.lastKey, G.errAt) : 0, erred = !!G && now - G.errAt < 1600;
-  let a = !want ? 0 : S.hints === 1 || G.mode === 'drill' ? 1 : S.hints === 2 ? 0 : Math.max(want === ' ' ? .25 : 1 - conf(want), idle > 2200 ? 1 : 0);
+  let a = !want ? 0 : S.hints === 1 || G.mode === 'drill' ? 1 : S.hints === 2 ? 0 : Math.max(want === ' ' ? (G.tutor ? 1 : .25) : 1 - conf(want), idle > 2200 ? 1 : 0);
   if (erred && want) a = 1;
   return { want, code, a, erred, fi: code ? FINGER[code] : -1 };
 }

@@ -14,12 +14,13 @@ const PRESETS = [
   { speed: 1.2, density: 1.15, hearts: 3, miss: 2, adapt: 1 },
 ];
 const HEARTS = [3, 5, 8, 99]; // 99 = cannot lose
-const fresh = () => ({ stars: [], keys: {}, pairs: {}, best: 0, ease: 1, days: {} });
+const fresh = () => ({ stars: [], keys: {}, pairs: {}, best: 0, trial: 0, ease: 1, days: {} });
 const guessUi = () => { const l = (navigator.language || 'ru').slice(0, 2); return l === 'uk' ? 'uk' : l === 'ru' ? 'ru' : 'en'; };
-let S = { lang: 'en', ui: guessUi(), preset: 1, diff: { ...PRESETS[1] }, hints: 0, hands: 1, ap: mac ? 0 : 1, open: 0, mute: 0, gems: 0, spells: {}, book: ['frost', 'wind', 'storm'], en: fresh(), uk: fresh() };
+let S = { lang: 'en', ui: guessUi(), preset: 1, diff: { ...PRESETS[1] }, hints: 0, hands: 1, ap: mac ? 0 : 1, open: 0, mute: 0, music: 2, tips: 1, casts: 0, did: null, gems: 0, spells: {}, book: ['frost', 'wind', 'storm'], en: fresh(), uk: fresh() };
 try {
   const old = JSON.parse(localStorage.getItem('klyaksopad') || '{}'); // the key keeps the first name of the game so progress survives
   if ('pace' in old && !('preset' in old)) { old.preset = old.pace; old.diff = { ...PRESETS[old.pace] }; delete old.pace; }
+  if (old.mute && !('music' in old)) old.music = 0; // who had the sound off wants silence
   S = Object.assign(S, old);
   for (const l of ['en', 'uk']) S[l] = Object.assign(fresh(), S[l]);
   S.diff = { ...PRESETS[1], ...S.diff };
@@ -142,6 +143,7 @@ function dress(g, w) { // punctuation and capitals once they are taught
   return w;
 }
 function genPhrase(g) {
+  if (g.trial) { const all = PHRASES[S.lang].filter(p => p.length > 11).sort((a, b) => a.length - b.length), n = Math.ceil(all.length / 3); g.said = pick(all.slice(g.chapter * n, g.chapter * n + n).filter(p => p !== g.said)); return g.caps ? g.said[0].toUpperCase() + g.said.slice(1) : g.said; }
   const cand = PHRASES[S.lang].filter(p => [...p].every(c => c === ' ' || g.known.has(c))).slice(-4);
   let p = cand.length && Math.random() < .75 ? pick(cand) : null;
   if (!p) { const u = new Set(); p = Array.from({ length: 3 }, () => genWord(g, 5, u)).join(' '); }
@@ -163,4 +165,7 @@ function learned(min = 0) {
   st.forEach((s, i) => { for (const c of s) if (c !== '^' && (i <= min || won(i) || P().keys[c]?.n >= 5)) set.add(c); });
   return { known: set, caps: st.some((s, i) => s.includes('^') && won(i)) };
 }
+const allLetters = () => ({ known: new Set(letters(STAGES[S.lang].join(''))), caps: false });
+const newcomer = () => ['en', 'uk'].every(l => !S[l].stars.length && !S[l].trial && !S[l].best && !Object.keys(S[l].keys).length);
 const knownUpTo = i => { const all = STAGES[S.lang].slice(0, i + 1).join(''); return { known: new Set([...all].filter(c => c !== '^')), caps: all.includes('^') }; };
+S.did ||= { base: newcomer() ? 0 : 1, book: 0 }; // which first steps the player has been through
