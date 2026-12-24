@@ -157,4 +157,10 @@ function genLines(g, kind, n = 6, width = 30) {
     return s;
   });
 }
+// what the player has really met: won lessons and keys typed right a few times. Open lessons do not count, their keys would always look the weakest
+function learned(min = 0) {
+  const st = STAGES[S.lang], set = new Set(), won = i => P().stars[i] >= 1;
+  st.forEach((s, i) => { for (const c of s) if (c !== '^' && (i <= min || won(i) || P().keys[c]?.n >= 5)) set.add(c); });
+  return { known: set, caps: st.some((s, i) => s.includes('^') && won(i)) };
+}
 const knownUpTo = i => { const all = STAGES[S.lang].slice(0, i + 1).join(''); return { known: new Set([...all].filter(c => c !== '^')), caps: all.includes('^') }; };

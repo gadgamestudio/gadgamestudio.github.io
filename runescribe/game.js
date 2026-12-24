@@ -39,7 +39,8 @@ const PERKS = Object.keys(T.ru.perks), FLOW = [15, 30, 50];
 const LIFE = () => S.diff.hearts, endlessLife = () => LIFE() > 20;
 const stageKeys = i => [...STAGES[S.lang][i]];
 const lastStage = () => STAGES[S.lang].length - 1;
-const openTo = () => { if (S.open) return lastStage(); const i = Array.from({ length: lastStage() + 1 }, (_, n) => P().stars[n] >= 1).indexOf(false); return i < 0 ? lastStage() : i; };
+const nextUp = () => { const i = Array.from({ length: lastStage() + 1 }, (_, n) => P().stars[n] >= 1).indexOf(false); return i < 0 ? lastStage() : i; }; // the first lesson that is not won yet
+const openTo = () => S.open ? lastStage() : nextUp();
 const wonMost = () => Math.max(...['en', 'uk'].map(l => S[l].stars.filter(x => x >= 1).length));
 const hasSpell = id => !!S.open || wonMost() >= SPELLS[id].after;
 const spellLv = id => S.spells[id] || 1;
@@ -57,7 +58,7 @@ function base(i, mode) {
 }
 function start(i) { // i = -1 is the endless siege
   base(i, 'drill');
-  Object.assign(G, knownUpTo(G.endless ? (S.open ? lastStage() : Math.max(3, won())) : i));
+  Object.assign(G, G.endless ? learned(3) : knownUpTo(i));
   G.focus = G.endless ? weakest(G.known, 4) : stageKeys(i).filter(c => c !== '^');
   if (!G.focus.length) G.focus = weakest(G.known, 4);
   G.chapter = G.endless ? 0 : chapterOf(i); G.finale = !G.endless && (CHAPTERS.includes(i + 1) || i === lastStage());
@@ -276,7 +277,7 @@ function finish(win) {
   const got = Object.keys(SPELLS).filter(id => hasSpell(id) && !had.includes(id)); got.forEach(id => { if (S.book.length < 3 && !S.book.includes(id)) S.book.push(id); });
   save();
   G.next = win && stars && G.i < lastStage() ? G.i + 1 : G.i;
-  const weak = weakest(G.known, 3).map(x => x.toUpperCase()), c = $('#card'); c.className = ''; c.hidden = false;
+  const weak = weakest([...G.known].filter(x => learned().known.has(x)), 3).map(x => x.toUpperCase()), c = $('#card'); c.className = ''; c.hidden = false;
   c.innerHTML = `<h2>${G.hall ? t().hallDone : G.endless ? t().over : win ? t().win : t().lose}</h2>${win && !G.hall ? `<div class="st">${starHtml(stars)}</div>` : ''}
     <div class="fig">${figs([...(G.endless ? [[G.wave, t().reached]] : []), [a + '%', t().acc], [cpm(), t().cpm], [G.best, t().combo], ['+' + gems, t().gems]])}</div>
     ${got.map(id => `<div class="got"><img src="${pictureUrl('icon' + SPELLS[id].icon)}" alt=""><span><small>${t().learned}</small><b>${t().spells[id][0]}</b>${t().spells[id][1]}</span></div>`).join('')}
@@ -298,7 +299,7 @@ function cardGo() { if (G.paused) pause(false); else if (G.mode === 'end') G.hal
 
 /* ---------- quiet hall ---------- */
 function hall(kind) {
-  base(-2, 'hall'); Object.assign(G, knownUpTo(openTo())); G.hallKind = kind; G.chapter = 0; G.focus = weakest(G.known, 3); G.lines = genLines(G, kind); G.li = G.ci = 0; G.lastHit = now; drawHall(); hud();
+  base(-2, 'hall'); Object.assign(G, learned()); G.hallKind = kind; G.chapter = 0; G.focus = weakest(G.known, 3); G.lines = genLines(G, kind); G.li = G.ci = 0; G.lastHit = now; drawHall(); hud();
 }
 function drawHall() {
   const c = $('#card'), s = G.lines[G.li]; c.className = 'hall'; c.hidden = false;
@@ -337,7 +338,7 @@ function grimoire() {
     return `<div class="sc ${has ? '' : 'dim'}" style="--c:${s.col}"><img src="${pictureUrl('icon' + s.icon)}" alt=""><div><b>${t().spells[id][0]}</b><p>${t().spells[id][1]}</p><small>${t().mana} ${s.cost}${has ? `, ${t().lvl} ${L}` : ''}</small></div>
       <div class="sb">${has ? `<button data-take="${id}" aria-pressed="${on}">${on ? t().inBook : t().take}</button>${L < 3 ? `<button data-up="${id}" ${S.gems < UPGRADE[L] ? 'disabled' : ''}>${t().up}: ${UPGRADE[L]}</button>` : `<small>${t().max}</small>`}` : `<small>${t().after} ${s.after}</small>`}</div></div>`; }).join('')}</div>`;
 }
-const hallPage = () => `<div class="ph"><p>${t().hallNote}</p></div><div class="cards">${t().hallKinds.map(([a, b], i) => `<button data-hall="${i}"><b>${a}</b>${b}${i === 0 ? `<em>${esc(weakest(knownUpTo(openTo()).known, 3).join('  ').toUpperCase())}</em>` : ''}</button>`).join('')}</div>`;
+const hallPage = () => `<div class="ph"><p>${t().hallNote}</p></div><div class="cards">${t().hallKinds.map(([a, b], i) => `<button data-hall="${i}"><b>${a}</b>${b}${i === 0 ? `<em>${esc(weakest(learned().known, 3).join('  ').toUpperCase())}</em>` : ''}</button>`).join('')}</div>`;
 function difficulty() {
   const d = S.diff;
   return `<div class="cards">${t().presets.map(([a, b], i) => `<button data-preset="${i}" aria-pressed="${S.preset === i}"><b>${a}</b>${b}</button>`).join('')}</div>
@@ -356,7 +357,7 @@ function progress() {
   <div class="meth"><h2>${t().how}</h2>${t().method.map(([a, b]) => `<div><b>${a}</b>${b}</div>`).join('')}</div>`;
 }
 function menu() {
-  const lim = openTo(); if (sel === null || sel > lim) sel = lim;
+  if (sel === null || sel > openTo()) sel = nextUp();
   const m = $('#menu'), top = m.scrollTop; m.hidden = false; document.documentElement.lang = S.ui; document.title = t().title;
   m.innerHTML = `<header><div><h1>${t().title}</h1><p>${t().lead}</p></div><div class="langs">${seg('lang', ['English', 'Українська'], S.lang === 'uk' ? 1 : 0, 'big')}${seg('ui', ['Укр', 'Рус', 'Eng'], UIS.indexOf(S.ui))}</div></header>
   ${matchMedia('(hover:none) and (pointer:coarse)').matches ? `<p class="warn">${t().touch}</p>` : ''}
@@ -390,11 +391,15 @@ cv.addEventListener('pointerdown', e => { // tapping a drawn key works too
   if (!typing()) return;
   for (const c in keyRect) { const [x, y, w, h] = keyRect[c]; if (e.clientX >= x && e.clientX < x + w && e.clientY >= y && e.clientY < y + h) { if (!c.startsWith('Shift')) { G.shiftSide = ''; press({ code: c, key: '', shiftKey: isCap(wanted()) }); } return; } }
 });
+// Enter is the main button of the screen even when a mouse click has left the focus elsewhere; it presses the focused button only for those who walk with Tab
+let tabbed = false; const onButton = e => tabbed && e.target.closest?.('button');
+addEventListener('pointerdown', () => { tabbed = false; }, true);
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (!G) { if (e.key === 'Enter' && !e.target.closest?.('button')) { e.preventDefault(); start(sel); } return; }
+  if (e.key === 'Tab') tabbed = !typing();
+  if (!G) { if (e.key === 'Enter' && !onButton(e)) { e.preventDefault(); if (!e.repeat) start(sel); } return; }
   if (e.key === 'Escape') { e.preventDefault(); return G.mode === 'end' ? toMenu() : G.book && !G.paused ? closeBook() : pause(!G.paused); }
-  if (G.paused || G.mode === 'end') { if (e.key === 'Enter' && !e.repeat && !e.target.closest?.('button') && (G.paused || now - G.cardAt > 400)) { e.preventDefault(); cardGo(); } return; }
+  if (G.paused || G.mode === 'end') { if (e.key === 'Enter' && !onButton(e)) { e.preventDefault(); if (!e.repeat && (G.paused || now - G.cardAt > 400)) cardGo(); } return; }
   if (G.mode === 'perk') { const i = { KeyF: 0, Space: 1, KeyJ: 2 }[e.code]; if (i !== undefined) { e.preventDefault(); if (!e.repeat && now - G.cardAt > 700) takePerk(i); } return; }
   if (e.key === 'Tab' || e.key === 'Backspace') { e.preventDefault(); if (G.book) closeBook(); else if (G.lock) { G.lock = null; gather(); } return; }
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { G.shiftSide = e.code; G.press[e.code] = now; return; }
