@@ -29,7 +29,7 @@ function music() { // called every frame
   const quiet = G && (G.paused || G.book || G.mode === 'perk' || G.mode === 'drill'), level = vol * (G?.paused ? .5 : G?.hall ? .6 : 1), tone = quiet ? 650 : 18000;
   if (bus.level !== level) { bus.level = level; bus.gain.gain.setTargetAtTime(level, n, .2); }
   if (bus.tone !== tone) { bus.tone = tone; bus.filter.frequency.setTargetAtTime(tone, n, .12); }
-  if (vol) { const want = songFor(); if (want !== songNow && playSong(want)) songNow = want; if (G && !G.hall) loadSong('boss'); }
+  if (vol) { const want = songFor(); if ((want !== songNow || songs[want]?.off) && playSong(want)) songNow = want; if (G && !G.hall) loadSong('boss'); }
   for (const k in songs) { // the others fade out and stop
     const s = songs[k]; if (!s.src || (k === songNow && vol)) continue;
     if (!s.off) { s.off = n + 2.5; s.gain.gain.cancelScheduledValues(n); s.gain.gain.setTargetAtTime(0, n, .45); } else if (n > s.off) { s.src.stop(); s.src = null; if (k === songNow) songNow = ''; }

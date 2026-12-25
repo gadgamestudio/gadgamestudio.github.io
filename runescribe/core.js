@@ -15,14 +15,20 @@ const PRESETS = [
 ];
 const HEARTS = [3, 5, 8, 99]; // 99 = cannot lose
 const fresh = () => ({ stars: [], keys: {}, pairs: {}, best: 0, trial: 0, ease: 1, days: {} });
-const guessUi = () => { const l = (navigator.language || 'ru').slice(0, 2); return l === 'uk' ? 'uk' : l === 'ru' ? 'ru' : 'en'; };
-let S = { lang: 'en', ui: guessUi(), preset: 1, diff: { ...PRESETS[1] }, hints: 0, hands: 1, ap: mac ? 0 : 1, open: 0, mute: 0, music: 2, tips: 1, casts: 0, did: null, gems: 0, spells: {}, book: ['frost', 'wind', 'storm'], en: fresh(), uk: fresh() };
+const LANGS = Object.keys(STAGES), home2 = (navigator.language || 'ru').slice(0, 2);
+const guessUi = () => home2 in T ? home2 : 'en';
+const guessLang = () => ISO.includes(home2) ? home2 : 'en'; // their keyboards differ from the English one
+let S = { lang: guessLang(), ui: guessUi(), preset: 1, diff: { ...PRESETS[1] }, hints: 0, hands: 1, ap: mac ? 0 : 1, open: 0, mute: 0, music: 2, tips: 1, casts: 0, kb: 0, did: null, gems: 0, spells: {}, book: ['frost', 'wind', 'storm'] };
+for (const l of LANGS) S[l] = fresh();
 try {
   const old = JSON.parse(localStorage.getItem('klyaksopad') || '{}'); // the key keeps the first name of the game so progress survives
   if ('pace' in old && !('preset' in old)) { old.preset = old.pace; old.diff = { ...PRESETS[old.pace] }; delete old.pace; }
   if (old.mute && !('music' in old)) old.music = 0; // who had the sound off wants silence
   S = Object.assign(S, old);
-  for (const l of ['en', 'uk']) S[l] = Object.assign(fresh(), S[l]);
+  const sane = (o, d) => { for (const k in d) if (o[k] == null || typeof o[k] !== typeof d[k] || Array.isArray(o[k]) !== Array.isArray(d[k])) o[k] = d[k]; return o; }; // a damaged save loses the broken part, not the game
+  for (const l of LANGS) S[l] = sane(Object.assign({}, S[l]), fresh());
+  if (!LANGS.includes(S.lang)) S.lang = 'en'; if (!(S.ui in T)) S.ui = guessUi();
+  if (!Array.isArray(S.book)) S.book = ['frost', 'wind', 'storm']; S.spells ||= {}; S.gems = +S.gems || 0;
   S.diff = { ...PRESETS[1], ...S.diff };
 } catch (e) { /* first visit or storage blocked */ }
 const save = () => { try { localStorage.setItem('klyaksopad', JSON.stringify(S)); } catch (e) { /* storage blocked */ } };
@@ -34,23 +40,29 @@ const won = () => P().stars.filter(x => x >= 1).length;
 /* ---------- layout ---------- */
 let codeOf = {}, charAt = {};
 function setLayout() {
-  const rows = CHARS[S.lang === 'en' ? 'en' : S.ap ? 'ukWin' : 'ukMac'];
+  const rows = CHARS[S.lang === 'uk' ? S.ap ? 'ukWin' : 'ukMac' : S.lang];
   codeOf = { ' ': 'Space' }; charAt = {};
   ROWS.forEach(([, codes], r) => codes.forEach((c, i) => { codeOf[rows[r][i]] = c; charAt[c] = rows[r][i]; }));
 }
 setLayout();
 const low = ch => ch.toLowerCase();
+const up = s => [...s].map(c => c === 'ß' ? c : c.toUpperCase()).join(''); // ß has no capital on the keyboard
+const capital = w => /[éèçàùìòß]/.test(w[0]) ? w : up(w[0]) + w.slice(1); // on the French, Italian and German keyboards Shift with these keys gives another character
+const digitsUsed = () => [...STAGES[S.lang].join('')].some(c => ROWS[0][1].includes(codeOf[c]));
 const isCap = ch => ch !== low(ch);
 const fingerOf = ch => FINGER[codeOf[low(ch)]] ?? 8;
 const shiftFor = ch => fingerOf(ch) < 4 ? 'ShiftRight' : 'ShiftLeft';
 const normCode = c => c === 'IntlBackslash' ? 'Backquote' : c;
 
+const OWN = { en: /^[a-z]$/, uk: /^[а-щьюяіїєґ]$/, de: /^[a-zäöüß]$/, fr: /^[a-zéèçàù]$/, es: /^[a-zñ]$/, it: /^[a-zàèéìòù]$/, ru: /^[а-яё]$/ };
+const QWERTY = {}; ROWS.forEach(([, codes], r) => codes.forEach((c, i) => { QWERTY[c] = CHARS.en[r][i]; }));
 function matches(ch, e) {
-  const l = low(ch), code = normCode(e.code);
-  if (isCap(ch) && !e.shiftKey && e.key !== ch) return false;
-  if (code === codeOf[l]) return true;
-  const k = e.key === 'ʼ' || e.key === '’' ? "'" : e.key;
-  return low(k) === l && !(l === "'" && code === 'Quote' && S.lang === 'uk');
+  const l = low(ch), code = normCode(e.code), k = low(e.key === 'ʼ' || e.key === '’' ? "'" : e.key || '');
+  if (isCap(ch) && !e.shiftKey) return false; // Caps Lock does not replace Shift
+  const asQwerty = S.lang !== 'en' && k === QWERTY[code] && k !== charAt[code]; // QWERTZ or AZERTY is learnt while the system still types QWERTY: the letter lies, the position does not
+  if (OWN[S.lang].test(k) && !asQwerty) return k === l; // the system types in the language of the lesson: believe the letter (Dvorak and the like)
+  if (code && code === codeOf[l]) return true; // another alphabet is on: believe the position
+  return k === l && !asQwerty && !(l === "'" && code === 'Quote' && S.lang === 'uk');
 }
 
 /* ---------- per-key learning model ---------- */
@@ -76,23 +88,24 @@ function logDay(ms, ok) {
   x.ms += ms; if (ok) x.ok++; else x.err++;
 }
 function dayStreak() {
-  const all = { ...S.en.days, ...S.uk.days }, d = new Date(); let n = 0;
+  const all = Object.assign({}, ...LANGS.map(l => S[l].days)), d = new Date(); let n = 0;
   if (!all[dayKey(d)]) d.setDate(d.getDate() - 1);
   while (all[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
 const need = ch => 1.15 - conf(ch); // how much practice this key still needs
+const slowest = (known, n) => [...known].filter(c => /\p{L}/u.test(c) && P().keys[c]?.n > 2).sort((a, b) => P().keys[b].ms / P().keys[b].a ** 3 - P().keys[a].ms / P().keys[a].a ** 3).slice(0, n);
 const weakest = (known, n) => [...known].filter(c => /\p{L}/u.test(c)).sort((a, b) => conf(a) - conf(b)).slice(0, n);
 function msPerChar(known) {
   const m = P().keys, seen = [...known].filter(c => m[c]?.n > 2), mean = seen.length ? seen.reduce((s, c) => s + m[c].ms, 0) / seen.length : 1100;
   const avg = [...known].reduce((s, c) => s + (m[c]?.n > 2 ? m[c].ms : mean * 1.3), 0) / known.size; // unseen keys start a bit slower than the rest
-  return (S.diff.adapt ? clamp(avg, 170, 1500) : 480) * P().ease;
+  return (S.diff.adapt ? clamp(avg, 100, 1500) : 480) * P().ease;
 }
 
 /* ---------- content ---------- */
-const lists = {}, chain = {};
-for (const l of ['en', 'uk']) {
-  lists[l] = [...new Set(WORDS[l].split(/\s+/).filter(Boolean))];
+const lists = {}, chain = {}, nouns = {}; // nouns: German writes them with a capital
+for (const l of LANGS) {
+  nouns[l] = {}; lists[l] = [...new Set(WORDS[l].split(/\s+/).filter(Boolean).map(w => { if (isCap(w[0])) nouns[l][low(w)] = w; return low(w); }))];
   chain[l] = {};
   for (const w of lists[l]) for (let i = 1; i < w.length; i++) { const c = (chain[l][w[i - 1]] ??= {}); c[w[i]] = (c[w[i]] || 0) + 1; }
 }
@@ -136,26 +149,42 @@ function genWord(g, max = 7, used, min = 2) {
   used?.add(w);
   return w;
 }
+function genWith(g, part, max = 8, used) { // a real word with these letters in it, or nothing
+  const all = lists[S.lang].filter(w => w.length <= max && w.includes(part) && !used?.has(w) && [...w].every(c => g.known.has(c))); if (!all.length) return null;
+  const w = pick(all); used?.add(w); return w;
+}
 function dress(g, w) { // punctuation and capitals once they are taught
   const punct = g.focus.filter(c => ';,./'.includes(c));
   if (punct.length && Math.random() < .45) w += pick(punct);
-  if (g.caps && Math.random() < .7) w = Math.random() < .5 ? pick(NAMES[S.lang]) : w[0].toUpperCase() + w.slice(1);
+  if (g.caps && nouns[S.lang][low(w)]) return capital(w);
+  if (g.caps && Math.random() < .7) w = Math.random() < .5 ? pick(NAMES[S.lang].filter(x => [...low(x)].every(c => g.known.has(c))).concat(capital(w))) : capital(w);
   return w;
 }
 function genPhrase(g) {
-  if (g.trial) { const all = PHRASES[S.lang].filter(p => p.length > 11).sort((a, b) => a.length - b.length), n = Math.ceil(all.length / 3); g.said = pick(all.slice(g.chapter * n, g.chapter * n + n).filter(p => p !== g.said)); return g.caps ? g.said[0].toUpperCase() + g.said.slice(1) : g.said; }
-  const cand = PHRASES[S.lang].filter(p => [...p].every(c => c === ' ' || g.known.has(c))).slice(-4);
-  let p = cand.length && Math.random() < .75 ? pick(cand) : null;
+  if (g.trial) { const all = PHRASES[S.lang].filter(p => p.length > 11 && p.length < 46).sort((a, b) => a.length - b.length), n = Math.ceil(all.length / 3); g.said = pick(all.slice(g.chapter * n, g.chapter * n + n).filter(p => p !== g.said)); return g.caps ? capital(g.said) : low(g.said); }
+  const cand = PHRASES[S.lang].filter(p => p !== g.said && [...low(p)].every(c => c === ' ' || g.known.has(c))), foc = cand.filter(p => g.focus.some(c => p.includes(c))), from = foc.length > 2 ? foc : cand;
+  let p = from.length && Math.random() < .8 ? pick(from) : null;
   if (!p) { const u = new Set(); p = Array.from({ length: 3 }, () => genWord(g, 5, u)).join(' '); }
-  return g.caps ? p[0].toUpperCase() + p.slice(1) : p;
+  g.said = p;
+  return g.caps ? capital(p) : low(p);
+}
+// the overlord throws the mistakes of this run back: a phrase of words that hold them, with the places marked
+function genEcho(g) {
+  const parts = Object.entries(g.miss).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]), used = new Set(), words = []; if (!parts.length) return null;
+  const got = parts.filter(p => { const w = genWith(g, p, 8, used) || genWith(g, p = p.at(-1), 8, used); if (w) words.push(w); return w; }); if (!got.length) return null;
+  while (words.length < 3) words.push(genWord(g, 6, used, 3));
+  const txt = words.join(' '), marks = new Set();
+  for (const p of got) for (const q of txt.includes(p) ? [p] : [p.at(-1)]) for (let i = txt.indexOf(q); i >= 0; i = txt.indexOf(q, i + 1)) for (let k = 0; k < q.length; k++) marks.add(i + k);
+  return { txt: g.caps ? capital(txt) : txt, marks, parts: got };
 }
 // lines for the quiet hall: 0 weak keys, 1 pairs, 2 words, 3 phrases
+const weakWord = (g, c, u) => genWith(g, c, 8, u) || genFake({ ...g, focus: [c] }, 4).replace(/^./, c); // every weak key comes back all the time
 function genLines(g, kind, n = 6, width = 30) {
   if (kind === 0) g.focus = weakest(g.known, 3);
   return Array.from({ length: n }, () => {
     if (kind === 3 && Math.random() < .8) return genPhrase(g);
-    const u = new Set(); let s = '';
-    while (s.length < width - 5) { const w = kind === 1 ? (p => p + p)(genPair(g)) : dress(g, genWord(g, kind === 0 ? 7 : 9, u)); s += (s ? ' ' : '') + w; }
+    const u = new Set(); let s = '', k = 0;
+    while (s.length < width - 5) { const w = kind === 1 ? (p => p + p)(genPair(g)) : kind === 0 ? weakWord(g, g.focus[k++ % g.focus.length], u) : dress(g, genWord(g, 9, u)); s += (s ? ' ' : '') + w; }
     return s;
   });
 }
@@ -166,6 +195,6 @@ function learned(min = 0) {
   return { known: set, caps: st.some((s, i) => s.includes('^') && won(i)) };
 }
 const allLetters = () => ({ known: new Set(letters(STAGES[S.lang].join(''))), caps: false });
-const newcomer = () => ['en', 'uk'].every(l => !S[l].stars.length && !S[l].trial && !S[l].best && !Object.keys(S[l].keys).length);
+const newcomer = () => LANGS.every(l => !S[l].stars.length && !S[l].trial && !S[l].best && !Object.keys(S[l].keys).length);
 const knownUpTo = i => { const all = STAGES[S.lang].slice(0, i + 1).join(''); return { known: new Set([...all].filter(c => c !== '^')), caps: all.includes('^') }; };
 S.did ||= { base: newcomer() ? 0 : 1, book: 0 }; // which first steps the player has been through
