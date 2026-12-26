@@ -154,16 +154,26 @@ function lines(txt) { // phrases wrap by words; o keeps the offset of each line
   out.at(-1).s = out.at(-1).s.slice(0, -1); return out;
 }
 function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
+const bodyBox = f => { const h = foeH(f), w = h * (f.sprite === 'imp' ? .9 : .62); return { x: fxp(f), y: fy(f) - h / 2, w, h, f }; };
+const shared = (a, b) => Math.max(0, Math.min(a.w, b.w, (a.w + b.w) / 2 - Math.abs(a.x - b.x))) * Math.max(0, Math.min(a.h, b.h, (a.h + b.h) / 2 - Math.abs(a.y - b.y))); // common area of two boxes
 function placeLabels(foes) { // the target first, then the closest; the others step aside so that no word is covered
-  const tip = G.tutor ? G.coachBox : G.tip && G.tipBox, placed = tip ? [tip] : []; // the advice at the top is an obstacle too: no letter hides under it
+  const tip = G.tutor ? G.coachBox : G.tip && G.tipBox, placed = tip ? [tip] : [], bodies = foes.map(bodyBox), [sx, sy] = staffTip(), rim = 150 * clamp(wallY / 540, .7, 1.2), circle = { x: sx, y: sy, w: rim, h: rim }; // the advice at the top is an obstacle too: no letter hides under it
   for (const f of foes) {
-    const [w, h] = labelBox(f);
-    const above = fy(f) - foeH(f) * (f.sprite === 'imp' || f.sprite === 'ghost' ? 1.14 : 1.03) - h / 2 - 4, roof = h / 2 + (H < 620 ? 54 : 60) * Z, under = above < roof - (f.type === 'boss' ? 0 : h * .3); // no room above a far monster: the plate hangs beside it
-    const side = x => clamp(x, w / 2 + 6, W - w / 2 - 6), off = foeH(f) * .4 + w / 2, home = side(fxp(f) + (under ? off : 0));
-    const y = Math.max(roof, under ? fy(f) - foeH(f) * .5 : above, tip && Math.abs(home - tip.x) < (w + tip.w) / 2 + 6 ? tip.y + (tip.h + h) / 2 + 5 : 0); // right under the advice, next to its monster
-    const free = x => !placed.some(r => Math.abs(r.x - x) < (r.w + w) / 2 + 6 && Math.abs(r.y - y) < (r.h + h) / 2 + 4);
-    const x = [home, ...(under ? [side(fxp(f) - off)] : []), ...placed.flatMap(r => [r.x - (r.w + w) / 2 - 7, r.x + (r.w + w) / 2 + 7]).map(side).sort((a, b) => Math.abs(a - home) - Math.abs(b - home))].find(free) ?? home;
-    placed.push({ x, y, w, h }); f.lx = f.lx === undefined ? x : f.lx + (x - f.lx) * glide(13); f.ly = f.ly === undefined || f.type !== 'boss' ? y : f.ly + (y - f.ly) * glide(7.7);
+    const [w, h] = labelBox(f), boss = f.type === 'boss', mid = fxp(f), roof = h / 2 + (H < 620 ? 54 : 60) * Z;
+    const above = fy(f) - foeH(f) * (f.sprite === 'imp' || f.sprite === 'ghost' ? 1.14 : 1.03) - h / 2 - 4, under = above < roof - (boss ? 0 : h * .3); // no room above a far monster
+    const side = x => clamp(x, w / 2 + 6, W - w / 2 - 6), off = foeH(f) * .4 + w / 2, home = side(mid + (under ? off : 0));
+    const y0 = Math.max(roof, under ? fy(f) - foeH(f) * .5 : above), y = Math.max(y0, tip && Math.abs(home - tip.x) < (w + tip.w) / 2 + 6 ? tip.y + (tip.h + h) / 2 + 5 : 0);
+    const free = (x, y) => !placed.some(r => Math.abs(r.x - x) < (r.w + w) / 2 + 6 && Math.abs(r.y - y) < (r.h + h) / 2 + 4);
+    const aside = y => placed.flatMap(r => [r.x - (r.w + w) / 2 - 7, r.x + (r.w + w) / 2 + 7]).map(x => [side(x), y]);
+    let at = [home, y];
+    if (boss || (!under && y === y0)) at = [at, ...aside(y).sort((a, b) => Math.abs(a[0] - home) - Math.abs(b[0] - home))].find(p => free(...p)) ?? at;
+    else { // the usual place is taken: beside the monster or under its feet, wherever the plate hides the least of the monsters
+      const half = Math.max(roof, fy(f) - foeH(f) * .5), feet = fy(f) + h / 2 + 5, spots = [[side(mid + off), half, 'r'], [side(mid - off), half, 'l'], [side(mid), feet, 'f'], [home, y, 'h'], ...aside(feet), ...aside(y), ...aside(half)];
+      const cost = ([x, y, id]) => bodies.reduce((n, b) => n + shared({ x, y, w, h }, b) / (b.w * b.h) * (b.f === f ? 1.6 : 1), 0) + shared({ x, y, w, h }, circle) / (w * h) * 1.5 + (Math.abs(x - mid) + Math.abs(y - fy(f) + foeH(f) * .5)) / W * 1.5 - (id && id === f.spot ? .12 : 0) + (y + h / 2 > wallY - 20 ? 1 : 0);
+      const best = spots.filter(p => free(p[0], p[1])).map(p => [cost(p), p]).sort((a, b) => a[0] - b[0])[0]; if (best) at = best[1];
+    }
+    f.spot = at[2]; placed.push({ x: at[0], y: at[1], w, h }); // plates glide to a new place, they do not jump
+    f.lx = f.lx === undefined ? at[0] : f.lx + (at[0] - f.lx) * glide(13); f.ly = f.ly === undefined ? at[1] : f.ly + (at[1] - f.ly) * glide(boss ? 7.7 : 16);
   }
 }
 const INK = { spark: '#ffe08a', bolt: '#fff3a0', fire: '#ffbe6b', ice: '#b4efff', meteor: '#ffbe6b' }; // typed letters burn in the colour of the spell they feed

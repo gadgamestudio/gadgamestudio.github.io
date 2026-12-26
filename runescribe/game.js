@@ -143,7 +143,7 @@ function drawTip() { // a few times a second; a shown tip stays for a moment so 
   let a = !S.tips || G.tutor || noBook() || G.book || G.mode !== 'wave' ? null : advice();
   if (a && old && old.id === a.id && old.why === a.why) a = old; else if (old && a && now - old.at < 1500 && !urgent(a)) a = old;
   const side = G.foes.some(f => f.type === 'boss') ? ' side' : '', place = `${W}x${H}${side}`; if (a === old && place === G.tipAt) return; G.tip = a; G.tipAt = place; box.hidden = !a; if (!a) return; a.at ??= now;
-  box.className = (urgent(a) ? 'hot' : '') + side; // the overlord stands in the middle, his phrase is on the right
+  box.className = (urgent(a) ? 'hot' : '') + (S.casts > 5 ? ' slim' : '') + side; // who has cast a few spells knows what they do: one line hides less of the field; // the overlord stands in the middle, his phrase is on the right
   box.innerHTML = `<kbd>${t().space}</kbd><img src="${pictureUrl('icon' + SPELLS[a.id].icon)}" alt=""><div><small>${t().why[a.why]}</small><b>${t().spells[a.id][0]}</b><span>${t().spells[a.id][1]}</span></div>`;
   const b = box.getBoundingClientRect(); G.tipBox = { x: side ? 14 * Z + b.width / 2 : W / 2, y: b.top + b.height / 2, w: b.width, h: b.height };
 }
@@ -442,7 +442,7 @@ function drawEnd() {
   const { win, stars, gems, got, a, course, best, rank } = G.res, weak = slowest([...G.known], 3).map(up), c = $('#card'); c.className = 'end'; c.hidden = false;
   const mins = Math.floor(LANGS.reduce((s, l) => s + (S[l].days[dayKey()]?.ms || 0), 0) / 60000);
   c.innerHTML = `<h2>${G.rise ? t().risen : G.hall ? t().hallDone : G.endless ? t().over : win ? t().win : t().lose}</h2>${win && !G.hall && !G.trial && !G.rise ? `<div class="st">${starHtml(stars)}</div>` : ''}
-    <div class="fig">${figs([...(G.endless ? [[G.wave, t().reached]] : G.trial ? inWords() ? [] : [[Math.round(cpm() / 5), t().wpm]] : []), [a + '%', t().acc], [speed(cpm()), t().cpm], [G.best, t().combo], ['+' + gems, t().gems]])}</div>
+    <div class="fig">${figs([...(G.endless ? [[G.wave, t().reached]] : G.trial ? inWords() ? [] : [[Math.round(cpm() / 5), t().wpm]] : []), [a + '%', t().acc], [speed(cpm()), t().cpm], [G.best, t().combo], ['+' + gems, many(gems, t().gems)]])}</div>
     ${got.map(id => `<div class="got"><img src="${pictureUrl('icon' + SPELLS[id].icon)}" alt=""><span><small>${t().learned}</small><b>${t().spells[id][0]}</b>${S.book.includes(id) ? t().spells[id][1] : `${t().swapFor} <span class="sw">${S.book.map(o => `<button data-swap="${o}" data-in="${id}" title="${t().spells[o][0]}" aria-label="${t().spells[o][0]}"><img src="${pictureUrl('icon' + SPELLS[o].icon)}" alt=""></button>`).join('')}</span>`}</span></div>`).join('')}
     <p>${G.rise ? t().risenV[rank] : course ? t().courseDone : G.endless ? (G.wave > best && !endlessLife() ? `<b class="rec">${t().newBest}</b>` : best ? `${t().best2} ${best}` : '') : G.trial && win ? t().trialWon : G.hall ? '' : !win ? t().loseTip : !stars ? t().low : stars > 1 ? t().great : t().good}</p>${G.fixed.size && !G.hall ? `<p class="mended">${t().mended}: <b>${esc([...G.fixed].slice(0, 6).map(up).join('  '))}</b></p>` : ''}<p class="hint">${weak.length ? `${t().weak}: <b>${esc(weak.join('  '))}</b> &nbsp; ` : ''}${t().today}: <b>${mins} / 10 ${t().min}</b> &nbsp; ${t().streak}: <b>${dayStreak()}</b></p>
     <div class="go"><button class="main" id="cGo">${G.trial && win ? t().siege : course || G.next === -3 && G.rise ? t().trial : G.rise ? `${t().level} ${G.next + 1}: ${keyHtml(G.next)}` : G.next !== G.i ? t().next : t().again}</button>${G.hall || G.rise || (G.trial && !win) ? '' : `<button class="alt" id="cWeak">${t().trainWeak}</button>`}<button class="alt" id="cMenu">${t().menu}</button></div>`;
@@ -462,7 +462,7 @@ function pause(on) {
 function toMenu() {
   if (G?.endless && G.mode !== 'end' && !endlessLife()) P().best = Math.max(P().best, G.wave - 1);
   tab = G?.i >= 0 ? 0 : -1; if (G?.i >= 0) sel = G.mode === 'end' ? G.next : G.i;
-  if (G?.rise) sel = null; G = null; clearFx(); save(); $('#hud').hidden = $('#card').hidden = $('#note').hidden = $('#book').hidden = $('#tip').hidden = $('#coach').hidden = true; document.body.classList.remove('run'); menu();
+  if (G?.rise) sel = null; G = null; clearFx(); save(); $('#hud').hidden = $('#card').hidden = $('#note').hidden = $('#book').hidden = $('#tip').hidden = $('#coach').hidden = $('#mem').hidden = true; document.body.classList.remove('run'); menu();
 }
 function cardGo() { if (G.paused) pause(false); else if (G.mode === 'end') G.hall ? hall(G.hallKind) : start(G.endless ? -1 : G.next); }
 
@@ -517,7 +517,7 @@ function home() {
   const v = t().tileV, wpm = P().trial ? `${Math.round(P().trial / 5)} ${t().wpm}` : v[0], note = siegeOpen() ? (P().best ? `${t().best}: ${P().best}` : v[1]) : t().siegeLock;
   const b = (attr, icon, name, text, off) => `<button class="tile" ${attr} ${off ? 'disabled' : ''}><img src="${pictureUrl(icon)}" alt=""><b>${name}</b><span>${text}</span></button>`;
   return `<main class="home"><button class="main play" id="bPlay"><img src="${pictureUrl('set_staff')}" alt=""><b>${t().play}</b><span>${t().level} ${sel + 1}: ${keyHtml(sel)}</span></button>
-  <div class="tiles">${b('data-t="0"', 'set_map', t().tabs[0], `${won()} / ${lastStage() + 1}`)}${b('id="bTrial"', 'set_trial', t().trial, wpm)}${b('data-t="1"', 'set_tips', t().tabs[1], `${S.gems} ${t().gems}`)}${b('id="bSiege"', 'set_siege', t().siege, note, !siegeOpen())}${b('data-t="2"', 'set_hall', t().tabs[2], v[2])}${b('id="bHow"', 'set_steps', t().howto, v[3])}</div>
+  <div class="tiles">${b('data-t="0"', 'set_map', t().tabs[0], `${won()} / ${lastStage() + 1}`)}${b('id="bTrial"', 'set_trial', t().trial, wpm)}${b('data-t="1"', 'set_tips', t().tabs[1], `${S.gems} ${many(S.gems, t().gems)}`)}${b('id="bSiege"', 'set_siege', t().siege, note, !siegeOpen())}${b('data-t="2"', 'set_hall', t().tabs[2], v[2])}${b('id="bHow"', 'set_steps', t().howto, v[3])}</div>
   <div class="tiles small">${b('data-t="3"', 'set_gear', t().tabs[3], '')}${b('data-t="4"', 'set_progress', t().tabs[4], '')}</div></main>`;
 }
 const langs = () => `<div class="langs">${choice('lang', LANGS.map(l => [l, COURSES[l]]), t().course)}${choice('ui', Object.entries(UI_NAMES), t().iface)}</div>`;

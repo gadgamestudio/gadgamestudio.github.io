@@ -34,6 +34,7 @@ try {
 } catch (e) { /* first visit or storage blocked */ }
 const save = () => { try { localStorage.setItem('klyaksopad', JSON.stringify(S)); } catch (e) { /* storage blocked */ } };
 const t = () => T[S.ui];
+const many = (n, [one, few, lots]) => S.ui === 'ru' || S.ui === 'uk' ? (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 > 1 && n % 10 < 5 && !(n % 100 > 11 && n % 100 < 15) ? few : lots) : n === 1 || (S.ui === 'fr' && !n) ? one : few; // 1 кристалл, 2 кристалла, 5 кристаллов
 const P = () => S[S.lang];
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const won = () => P().stars.filter(x => x >= 1).length;

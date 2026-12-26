@@ -185,6 +185,7 @@ nav .gem{background:#140b07e0;border:2px solid #a87c42;border-radius:14px;paddin
 @media(max-width:680px){.duo{grid-template-columns:1fr}.duo .row:nth-child(2){border-top:1px solid #7a5a3466}.cards.pre{grid-template-columns:1fr 1fr}.tabs span{display:none}}
 /* a window over the battle: the field behind goes dark */
 #card.pause,#card.end,#card.perk{box-shadow:0 0 0 4px #1b100a,0 0 0 6px #6e4b22,0 22px 60px #000c,0 0 0 200vmax #0a0503b8}
+#tip.slim{padding:3px 14px 3px 10px}#tip.slim img{width:32px}#tip.slim span{display:none}#tip.slim small,#tip.slim b{display:inline;margin:0 8px 0 0;font-size:16px}
 #menu,#hud,#tip,#note,#coach,#mem,#book,#card{zoom:var(--z,1);--field:var(--fz)}
 .at-map .map{grid-template-rows:repeat(3,minmax(0,240px))}
 main,#card{overscroll-behavior:contain}
