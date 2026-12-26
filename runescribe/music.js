@@ -1,7 +1,7 @@
 // Music: which track plays now, smooth changes between tracks, a muffled sound while the time stands still.
 // The files are made by tools/music/compose.py: [a bit of the end][the loop][a bit of the start], so the loop has no seam.
 const SONGS = { menu: 96 * 60 / 104, field0: 144 * 60 / 160, field1: 96 * 60 / 132, field2: 96 * 60 / 108, boss: 96 * 60 / 150 }; // length of the loop, s
-const LOUD = [0, .22, .45, .8];
+let volAt = -9e9; // when the slider was last moved: the real volume is heard then, even on pause
 let bus = null, songNow = '';
 const songs = {}; // name: { buf, src, gain, off }
 function songFor() {
@@ -24,9 +24,9 @@ function playSong(name) { // true when it is really playing
 }
 function music() { // called every frame
   if (!ac || ac.state !== 'running') return;
-  const n = ac.currentTime, vol = LOUD[S.music] ?? 0;
+  const n = ac.currentTime, vol = S.vol / 125, hear = performance.now() - volAt < 2500;
   if (!bus) { if (!vol) return; bus = { gain: ac.createGain(), filter: ac.createBiquadFilter() }; bus.filter.type = 'lowpass'; bus.filter.frequency.value = 18000; bus.gain.gain.value = 0; bus.filter.connect(bus.gain).connect(ac.destination); }
-  const quiet = G && (G.paused || G.book || G.mode === 'perk' || G.mode === 'drill'), level = vol * (G?.paused ? .5 : G?.hall ? .6 : 1), tone = quiet ? 650 : 18000;
+  const quiet = !hear && G && (G.paused || G.book || G.mode === 'perk' || G.mode === 'drill'), level = vol * (G?.paused && !hear ? .5 : G?.hall ? .6 : 1), tone = quiet ? 650 : 18000;
   if (bus.level !== level) { bus.level = level; bus.gain.gain.setTargetAtTime(level, n, .2); }
   if (bus.tone !== tone) { bus.tone = tone; bus.filter.frequency.setTargetAtTime(tone, n, .12); }
   if (vol) { const want = songFor(); if ((want !== songNow || songs[want]?.off) && playSong(want)) songNow = want; if (G && !G.hall) loadSong('boss'); }
@@ -36,6 +36,6 @@ function music() { // called every frame
   }
 }
 // browsers allow sound only after a click or a key
-const wakeSound = () => { if (S.mute && !S.music) return; try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended' && !document.hidden) ac.resume(); } catch (e) { /* no audio available */ } };
+const wakeSound = () => { if (!S.sfx && !S.vol) return; try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended' && !document.hidden) ac.resume(); } catch (e) { /* no audio available */ } };
 for (const k of ['pointerdown', 'keydown']) addEventListener(k, wakeSound, true);
 document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : ac.resume(); });

@@ -1,5 +1,5 @@
 'use strict';
-// Skeletal animation. A character is a set of painted parts (rigs.js) hung on bones; a pose is a set of angles.
+// Skeletal animation of the dragon and the mage; the other monsters are whole bending figures, see skin.js. A character is a set of painted parts (rigs.js) hung on bones; a pose is a set of angles.
 // Bones live in a shallow 3D space: every limb has an angle a in the picture plane (0 hangs down, + turns to the right) and b towards the viewer.
 // A limb that swings at the viewer gets shorter, bigger and lower on the screen, so a walk seen from the front looks right.
 const TILT = .32;
@@ -10,16 +10,6 @@ const frames = (t, list) => { // [[time, value or array], ...] with soft stops
 };
 // where things are attached, as shares of the torso picture; k = scale of parts against the torso
 const SKEL = {
-  goblin: { k: { head: 1.45, arm: .82, fore: 1.02, thigh: .6, shin: .8, cape: 1.2 }, neck: [.5, .12], sh: [.13, .22], hip: [.33, .8], cape: [.5, .1] },
-  skeleton: { k: { head: 1.22, arm: .8, fore: 1.12, thigh: .6, shin: .78, cape: 1.35, shield: .86 }, neck: [.5, .08], sh: [.12, .16], hip: [.36, .78], cape: [.5, .06],
-    order: ['cape', 'legs', 'torso', 'armL', 'armR', 'head', 'foreL', 'foreR', 'shield'], extra(P, o, r) { const e = o.foreR.end, s = r.R.shield; r.put('shield', [e[0] + 4, e[1] - 8 - e[2] * TILT, e[2] + 20], P.shield ?? 0, r.k('shield') * r.near(e[2]), r.k('shield') * r.near(e[2]), [s[2] / 2, s[3] / 2]); } },
-  golem: { k: { torso: 1.2, head: .9, arm: .84, fore: 1.02, thigh: .6, shin: .72 }, neck: [.5, .3], sh: [.1, .2], hip: [.3, .86], base: .9 },
-  imp: { k: { torso: .62, head: 1.05, arm: .56, fore: .56, thigh: .5, shin: .5, wing: 1.25, tail: .8 }, neck: [.5, .14], sh: [.12, .2], hip: [.32, .86], fly: 74, order: ['wingL', 'wingR', 'tail', 'legs', 'torso', 'armL', 'armR', 'head', 'foreL', 'foreR'],
-    extra(P, o, r) { wings(P, o, r, [.36, .2], [.05, .56]); const t = r.R.tail; r.put('tail', r.on(.5, .9), P.tail, r.k('tail'), r.k('tail'), [t[2] * .2, t[3] * .05]); } },
-  boss0: { k: { torso: 1.3, head: .86, arm: .86, fore: .84, thigh: .6, shin: .68, cape: 1.5, club: 1.35 }, neck: [.5, .2], sh: [.12, .2], hip: [.3, .8], cape: [.5, .06], order: ['cape', 'legs', 'torso', 'armL', 'armR', 'head', 'club', 'foreL', 'foreR'],
-    extra(P, o, r) { const e = o.foreL.end, c = r.R.club; r.put('club', [e[0], e[1] - e[2] * TILT, e[2]], P.club, r.k('club') * r.near(e[2]), r.k('club') * r.near(e[2]) * (P.clubH ?? 1), [c[2] / 2, c[3] * .87]); } },
-  boss1: { k: { torso: 1.15, head: .92, arm: .86, fore: .86, thigh: .74, shin: .78, cloud0: 1.25, cloud1: 1.35 }, neck: [.5, .2], sh: [.12, .18], hip: [.32, .76], order: ['cloud0', 'cloud1', 'legs', 'torso', 'armL', 'armR', 'head', 'foreL', 'foreR'],
-    extra(P, o, r) { for (const [n, u, v, x] of [['cloud0', .2, .35, P.cloud], ['cloud1', .85, .75, -P.cloud]]) { const c = r.R[n], k = r.k(n) * (1 + .06 * P.cloud); r.put(n, [(u - .5) * 260 + x * 26, (v - .9) * 330, 0], 0, k, k, [c[2] / 2, c[3] / 2]); } } },
   boss2: { k: { torso: 1.35, head: 1.02, neck: .9, arm: .74, wing: 1.75, tail: 1.3, jaw: .95 }, neck: [.5, .2], sh: [.3, .45], hip: [0, 0], base: .97, floor: () => 0, order: ['wingL', 'wingR', 'tail', 'torso', 'neck', 'armL', 'armR', 'jaw', 'head'],
     extra(P, o, r) {
       const n = r.R.neck, k = r.k('neck'), p = r.on(.5, .3), up = n[3] * .8 * k * (P.reach ?? 1); r.put('neck', p, P.neck, k, k * (P.reach ?? 1), [n[2] / 2, n[3] * .94]);
@@ -77,51 +67,7 @@ function drawRig(name, P, x, y, h, flip, c = cx) { // false while the picture is
 }
 
 /* ---------- poses ---------- */
-function walk(ph, o) { // o: swing of legs, height of the step, swing of arms, how far arms are held from the body
-  const P = {}, s1 = Math.sin(ph), c1 = Math.cos(ph);
-  for (const [s, sw, up, m] of [['L', s1, Math.max(0, c1), -1], ['R', -s1, Math.max(0, -c1), 1]]) {
-    const b = sw * o.leg + up * o.step * .55; P['thigh' + s] = [m * o.wide, b]; P['shin' + s] = [m * o.wide * .3, b - up * o.step - .1];
-    P['arm' + s] = [m * o.out, -sw * o.arm]; P['fore' + s] = [m * o.out * .4, -sw * o.arm + o.elbow];
-  }
-  P.torso = -c1 * o.sway; P.dx = c1 * o.sway * 70; P.twist = s1 * o.twist; P.head = c1 * o.sway * .9; P.lean = o.lean; P.cape = Math.sin(ph - .7) * .07; P.capeH = 1 + Math.sin(ph * 2) * .04; return P;
-}
-const recoil = (P, k) => { if (!k) return P; const w = Math.sin(k * Math.PI); P.lean = (P.lean ?? 0) - w * .35; P.head = (P.head ?? 0) + w * .22; P.armL = mixA(P.armL, [-1.5, .3], w * .6); P.armR = mixA(P.armR, [1.5, .3], w * .6); P.nod = 1 - w * .08; return P; };
-const collapse = (P, k, side = 1) => { if (!k) return P; const w = ease(k); P.fall = w * w * 1.35 * side; P.armL = mixA(P.armL, [-2.3, .2], w); P.armR = mixA(P.armR, [2.3, .2], w); P.thighL = mixA(P.thighL, [-.5, .5], w); P.thighR = mixA(P.thighR, [.5, .2], w); P.shinL = mixA(P.shinL, [-.1, -.8], w); P.shinR = mixA(P.shinR, [.2, -.9], w); P.head = (P.head ?? 0) - w * .5 * side; return P; };
-const ending = (P, t) => collapse(recoil(P, t.hurt), t.die, t.seed % 2 < 1 ? 1 : -1);
-const strike = (P, t, s, up, down) => { // the hand s swings up behind the head and comes down at the viewer
-  if (!t.att) return; const A = 'arm' + s, F = 'fore' + s;
-  P[A] = frames(t.att, [[0, P[A]], [.4, up[0]], [.56, down[0]], [.74, down[0]], [1, P[A]]]); P[F] = frames(t.att, [[0, P[F]], [.4, up[1]], [.56, down[1]], [.74, down[1]], [1, P[F]]]);
-  const m = s === 'L' ? 1 : -1; P.lean = frames(t.att, [[0, P.lean], [.4, P.lean - .25], [.56, P.lean + .35], [.74, P.lean + .3], [1, P.lean]]); P.twist = frames(t.att, [[0, P.twist], [.4, .7 * m], [.56, -.8 * m], [1, P.twist]]);
-};
 const POSES = {
-  goblin(t) {
-    const P = walk(t.ph, { leg: .62, step: 1.25, arm: .5, out: .42, elbow: .7, wide: .1, sway: .09, twist: .5, lean: .18 }), s = Math.sin(t.ph);
-    P.armL = [-.75, .2 + s * .25]; P.foreL = [-2.35 + s * .18, .35]; // the knife is held up
-    strike(P, t, 'L', [[-2.3, -.3], [-2.9, -.4]], [[-.35, 1.1], [.15, .9]]); return ending(P, t);
-  },
-  skeleton(t) {
-    const P = walk(t.ph, { leg: .6, step: 1.2, arm: .45, out: .4, elbow: .5, wide: .06, sway: .07, twist: .4, lean: .1 }), s = Math.sin(t.ph);
-    P.armL = [-.8, s * .3]; P.foreL = [-.55 + s * .12, .3]; P.armR = [.75, .2]; P.foreR = [-.35, .75]; P.shield = s * .12; P.head += Math.sin(t.ph * 2) * .05; P.capeW = 1 + Math.sin(t.q * 5) * .05;
-    strike(P, t, 'L', [[-2.2, -.2], [-3, -.3]], [[-.3, 1], [.2, .8]]); return ending(P, t);
-  },
-  golem(t) {
-    const P = walk(t.ph, { leg: .42, step: .8, arm: .5, out: .38, elbow: .45, wide: .08, sway: .1, twist: .55, lean: .12 }); P.nod = 1 + Math.abs(Math.cos(t.ph)) * .03;
-    strike(P, t, 'R', [[2.5, 0], [2.9, .2]], [[.25, 1.15], [0, 1]]); return ending(P, t);
-  },
-  imp(t) {
-    const f = Math.sin(t.q * 13), s = Math.sin(t.q * 3), P = { torso: s * .08, lean: .1, head: -s * .06, twist: s * .3, armL: [-1.1, .2], foreL: [-2.2 + s * .2, .5], armR: [.9, s * .3], foreR: [.35 + s * .3, .6], thighL: [-.35, .5 + s * .25], shinL: [-.1, -.6 + s * .3], thighR: [.35, .5 - s * .25], shinR: [.1, -.6 - s * .3], wing: [-.62 + f * .5, .9 - f * .14], tail: Math.sin(t.q * 4) * .28 };
-    strike(P, t, 'L', [[-2.4, -.3], [-3, -.2]], [[-.3, 1.1], [.2, 1]]); if (t.die) P.wing = [mix(P.wing[0], .9, t.die), mix(P.wing[1], .5, t.die)]; return ending(P, t);
-  },
-  boss0(t) {
-    const P = walk(t.ph, { leg: .34, step: .7, arm: .3, out: .5, elbow: .5, wide: .12, sway: .08, twist: .3, lean: .05 }), s = Math.sin(t.ph); P.puff = 1 + Math.sin(t.q * 2) * .012;
-    P.armL = [-.85, .1]; P.foreL = [-2.5 + s * .06, .2]; P.armR = [.75, .1]; P.foreR = [1.5 + s * .2, .35]; P.club = -.25 + s * .07; P.nod = 1 + Math.sin(t.q * 9) * .012;
-    strike(P, t, 'L', [[-2.5, -.2], [-3, -.2]], [[-.4, 1.1], [.1, .9]]); P.club = frames(t.att, [[0, P.club], [.4, .5], [.56, -2.1], [.74, -2.1], [1, P.club]]); return ending(P, t);
-  },
-  boss1(t) {
-    const P = walk(t.ph, { leg: .34, step: .7, arm: .4, out: .55, elbow: .6, wide: .1, sway: .07, twist: .35, lean: .06 }); P.cloud = Math.sin(t.q * .9); P.puff = 1 + Math.sin(t.q * 1.8) * .012;
-    if (t.att) for (const [s, m] of [['L', -1], ['R', 1]]) { P['arm' + s] = frames(t.att, [[0, P['arm' + s]], [.35, [m * 1.75, .1]], [.75, [m * 1.8, .1]], [1, P['arm' + s]]]); P['fore' + s] = frames(t.att, [[0, P['fore' + s]], [.35, [m * 2.9, .1]], [.75, [m * 3.05, .1]], [1, P['fore' + s]]]); }
-    P.nod = 1 + frames(t.att, [[0, 0], [.35, .06], [.75, .06], [1, 0]]); return ending(P, t);
-  },
   boss2(t) {
     const s = Math.sin(t.q * 1.5), u = Math.max(0, Math.sin(t.ph)), v = Math.max(0, -Math.sin(t.ph)), P = { torso: Math.sin(t.ph) * .02, puff: 1 + s * .012, neck: Math.sin(t.q * 1.1) * .1, head: -Math.sin(t.q * 1.1 + .5) * .12, jaw: .15 + .1 * s, armL: [-.12, u * .7], armR: [.12, v * .7], wing: [-.1 + s * .1, 1 + s * .03], tail: Math.sin(t.q * 1.3) * .12, reach: 1, big: 1 };
     if (t.att) { const a = frames(t.att, [[0, 0], [.3, -.6], [.5, 1], [.8, 1], [1, 0]]); P.reach = 1 - .16 * a; P.big = 1 + .16 * a; P.jaw = mix(P.jaw, 1, Math.max(0, a)); P.wing = [P.wing[0] - .35 * Math.abs(a), 1.1]; }
@@ -142,7 +88,7 @@ function animate(f) {
   const cyc = big ? (f.q + 1) % 4.4 / 1.25 : f.p > .74 ? f.q % 1.5 / 1.05 : f.q % 6.5 / 1.1; // bosses roar and swing from time to time, the others mostly at the wall
   return { ph: f.ph, q: f.q, seed: f.seed, att: cyc < 1 ? cyc : 0, hurt: now - f.hit < 300 && now >= f.hit ? (now - f.hit) / 300 : 0, die: f.deadAt && now > f.deadAt ? clamp((now - f.deadAt) / DIE, 0, 1) : 0 };
 }
-const drawBody = (f, t, x, y, h) => POSES[f.sprite] ? drawRig(f.sprite, POSES[f.sprite](t), x, y, h, f.x > W / 2 && !f.type.startsWith('boss')) : drawSoft(f.sprite, x, y, h, f.x > W / 2, t);
+const drawBody = (f, t, x, y, h) => LIVE[f.sprite] ? drawSkin(f.sprite, LIVE[f.sprite](t), x, y, h, f.x > W / 2 && f.type !== 'boss') : POSES[f.sprite] ? drawRig(f.sprite, POSES[f.sprite](t), x, y, h, f.x > W / 2 && !f.type.startsWith('boss')) : drawSoft(f.sprite, x, y, h, f.x > W / 2, t);
 
 /* ---------- soft bodies: one picture that bends ---------- */
 let soft = null;

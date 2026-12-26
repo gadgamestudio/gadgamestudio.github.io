@@ -18,17 +18,18 @@ const fresh = () => ({ stars: [], keys: {}, pairs: {}, best: 0, trial: 0, ease: 
 const LANGS = Object.keys(STAGES), home2 = (navigator.language || 'ru').slice(0, 2);
 const guessUi = () => home2 in T ? home2 : 'en';
 const guessLang = () => ISO.includes(home2) ? home2 : 'en'; // their keyboards differ from the English one
-let S = { lang: guessLang(), ui: guessUi(), preset: 1, diff: { ...PRESETS[1] }, hints: 0, hands: 1, ap: mac ? 0 : 1, open: 0, mute: 0, music: 2, tips: 1, casts: 0, kb: 0, did: null, gems: 0, spells: {}, book: ['frost', 'wind', 'storm'] };
+let S = { lang: guessLang(), ui: guessUi(), preset: 1, diff: { ...PRESETS[1] }, hints: 0, hands: 1, ap: mac ? 0 : 1, open: 0, vol: 55, sfx: 80, tips: 1, casts: 0, kb: 0, did: null, gems: 0, spells: {}, book: ['frost', 'wind', 'storm'] };
 for (const l of LANGS) S[l] = fresh();
 try {
   const old = JSON.parse(localStorage.getItem('klyaksopad') || '{}'); // the key keeps the first name of the game so progress survives
   if ('pace' in old && !('preset' in old)) { old.preset = old.pace; old.diff = { ...PRESETS[old.pace] }; delete old.pace; }
-  if (old.mute && !('music' in old)) old.music = 0; // who had the sound off wants silence
+  if (!('vol' in old)) { old.vol = [0, 28, 55, 100][old.music ?? (old.mute ? 0 : 2)] ?? 55; old.sfx = old.mute ? 0 : 80; } delete old.music; delete old.mute; // four steps became a slider
   S = Object.assign(S, old);
   const sane = (o, d) => { for (const k in d) if (o[k] == null || typeof o[k] !== typeof d[k] || Array.isArray(o[k]) !== Array.isArray(d[k])) o[k] = d[k]; return o; }; // a damaged save loses the broken part, not the game
   for (const l of LANGS) S[l] = sane(Object.assign({}, S[l]), fresh());
   if (!LANGS.includes(S.lang)) S.lang = 'en'; if (!(S.ui in T)) S.ui = guessUi();
   if (!Array.isArray(S.book)) S.book = ['frost', 'wind', 'storm']; S.spells ||= {}; S.gems = +S.gems || 0;
+  for (const k of ['vol', 'sfx']) if (!(S[k] >= 0 && S[k] <= 100)) S[k] = 55;
   S.diff = { ...PRESETS[1], ...S.diff };
 } catch (e) { /* first visit or storage blocked */ }
 const save = () => { try { localStorage.setItem('klyaksopad', JSON.stringify(S)); } catch (e) { /* storage blocked */ } };
@@ -153,6 +154,7 @@ function genWith(g, part, max = 8, used) { // a real word with these letters in 
   const all = lists[S.lang].filter(w => w.length <= max && w.includes(part) && !used?.has(w) && [...w].every(c => g.known.has(c))); if (!all.length) return null;
   const w = pick(all); used?.add(w); return w;
 }
+const cased = (g, w) => g.caps && nouns[S.lang][w] ? capital(w) : w;
 function dress(g, w) { // punctuation and capitals once they are taught
   const punct = g.focus.filter(c => ';,./'.includes(c));
   if (punct.length && Math.random() < .45) w += pick(punct);
@@ -175,7 +177,7 @@ function genEcho(g) {
   while (words.length < 3) words.push(genWord(g, 6, used, 3));
   const txt = words.join(' '), marks = new Set();
   for (const p of got) for (const q of txt.includes(p) ? [p] : [p.at(-1)]) for (let i = txt.indexOf(q); i >= 0; i = txt.indexOf(q, i + 1)) for (let k = 0; k < q.length; k++) marks.add(i + k);
-  return { txt: g.caps ? capital(txt) : txt, marks, parts: got };
+  return { txt: g.caps ? capital(txt.split(' ').map(w => cased(g, w)).join(' ')) : txt, marks, parts: got };
 }
 // lines for the quiet hall: 0 weak keys, 1 pairs, 2 words, 3 phrases
 const weakWord = (g, c, u) => genWith(g, c, 8, u) || genFake({ ...g, focus: [c] }, 4).replace(/^./, c); // every weak key comes back all the time
