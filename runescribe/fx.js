@@ -158,7 +158,7 @@ const bodyBox = f => { const h = foeH(f), w = h * (f.sprite === 'imp' ? .9 : .62
 const shared = (a, b) => Math.max(0, Math.min(a.w, b.w, (a.w + b.w) / 2 - Math.abs(a.x - b.x))) * Math.max(0, Math.min(a.h, b.h, (a.h + b.h) / 2 - Math.abs(a.y - b.y))); // common area of two boxes
 function placeLabels(foes) { // the target first, then the closest; the others step aside so that no word is covered
   const tip = G.tutor ? G.coachBox : G.tip && G.tipBox, placed = tip ? [tip] : [], bodies = foes.map(bodyBox), [sx, sy] = staffTip(), rim = 150 * clamp(wallY / 540, .7, 1.2), circle = { x: sx, y: sy, w: rim, h: rim }; // the advice at the top is an obstacle too: no letter hides under it
-  for (const f of foes) {
+  for (const f of [...foes].sort((a, b) => (b.type === 'boss') - (a.type === 'boss'))) { // the wide phrase of a boss stands still, the small plates step aside
     const [w, h] = labelBox(f), boss = f.type === 'boss', mid = fxp(f), roof = h / 2 + (H < 620 ? 54 : 60) * Z;
     const above = fy(f) - foeH(f) * (f.sprite === 'imp' || f.sprite === 'ghost' ? 1.14 : 1.03) - h / 2 - 4, under = above < roof - (boss ? 0 : h * .3); // no room above a far monster
     const side = x => clamp(x, w / 2 + 6, W - w / 2 - 6), off = foeH(f) * .4 + w / 2, home = side(mid + (under ? off : 0));
@@ -166,8 +166,8 @@ function placeLabels(foes) { // the target first, then the closest; the others s
     const free = (x, y) => !placed.some(r => Math.abs(r.x - x) < (r.w + w) / 2 + 6 && Math.abs(r.y - y) < (r.h + h) / 2 + 4);
     const aside = y => placed.flatMap(r => [r.x - (r.w + w) / 2 - 7, r.x + (r.w + w) / 2 + 7]).map(x => [side(x), y]);
     let at = [home, y];
-    if (boss || (!under && y === y0)) at = [at, ...aside(y).sort((a, b) => Math.abs(a[0] - home) - Math.abs(b[0] - home))].find(p => free(...p)) ?? at;
-    else { // the usual place is taken: beside the monster or under its feet, wherever the plate hides the least of the monsters
+    if (boss) at = [at, ...aside(y).sort((a, b) => Math.abs(a[0] - home) - Math.abs(b[0] - home))].find(p => free(...p)) ?? at;
+    else if (under || y !== y0 || !free(home, y)) { // the usual place is taken: beside the monster or under its feet, wherever the plate hides the least of the monsters
       const half = Math.max(roof, fy(f) - foeH(f) * .5), feet = fy(f) + h / 2 + 5, spots = [[side(mid + off), half, 'r'], [side(mid - off), half, 'l'], [side(mid), feet, 'f'], [home, y, 'h'], ...aside(feet), ...aside(y), ...aside(half)];
       const cost = ([x, y, id]) => bodies.reduce((n, b) => n + shared({ x, y, w, h }, b) / (b.w * b.h) * (b.f === f ? 1.6 : 1), 0) + shared({ x, y, w, h }, circle) / (w * h) * 1.5 + (Math.abs(x - mid) + Math.abs(y - fy(f) + foeH(f) * .5)) / W * 1.5 - (id && id === f.spot ? .12 : 0) + (y + h / 2 > wallY - 20 ? 1 : 0);
       const best = spots.filter(p => free(p[0], p[1])).map(p => [cost(p), p]).sort((a, b) => a[0] - b[0])[0]; if (best) at = best[1];
