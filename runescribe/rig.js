@@ -17,11 +17,15 @@ const SKEL = {
       const j = r.R.jaw, d = h[3] * hk * (.05 + .13 * P.jaw); r.put('jaw', [hx - Math.sin(a) * d, hy + Math.cos(a) * d, 0], a, r.k('jaw') * hk * .95, r.k('jaw') * hk * (.7 + .3 * P.jaw), [j[2] / 2, j[3] * .4]);
       wings(P, o, r, [.32, .4], [.05, .82]); const t = r.R.tail; r.put('tail', r.on(.72, .9), P.tail, r.k('tail'), r.k('tail'), [t[2] * .06, t[3] * .62]);
     } },
-  mage: { k: { torso: .8, head: 1, arm: .5, fore: .62, skirt: .95, boot: .5, cape: .82, staff: 1.8 }, neck: [.5, .1], sh: [.14, .16], hip: [0, 0], cape: [.5, .02], order: ['bootL', 'bootR', 'staff', 'foreL', 'foreR', 'armL', 'armR', 'torso', 'skirt', 'bag', 'cape', 'head'],
+  mage: { k: { torso: .84, head: 1, arm: .54, fore: .62, skirt: .95, boot: .5, cape: .82, staff: 1.8, grip: .56, bag: .51 }, neck: [.5, .08], sh: [.13, .17], hip: [0, 0], cape: [.5, .02], order: ['bootL', 'bootR', 'staff', 'grip', 'foreL', 'foreR', 'armL', 'armR', 'torso', 'skirt', 'bag', 'cape', 'head'],
     extra(P, o, r) {
       const k = r.k('skirt'), s = r.R.skirt, w = r.on(.5, .62); r.put('skirt', w, P.skirt, k * .92 * (P.skirtW ?? 1), k * .92, [s[2] / 2, s[3] * .03]);
+      const b = r.R.bag; r.put('bag', [w[0], w[1] + 1, 0], P.skirt * 1.5, r.k('bag'), r.k('bag'), [b[2] / 2, b[3] * .16]);
       for (const [n, x] of [['bootL', -30], ['bootR', 30]]) { const b = r.R[n]; r.put(n, [x, w[1] + s[3] * k * .8, 0], 0, r.k('boot'), r.k('boot'), [b[2] / 2, 6]); }
-      const e = o.foreR.end, t = r.R.staff; r.put('staff', [e[0], e[1] - e[2] * TILT, e[2]], P.staff, r.k('staff'), r.k('staff') * 1.3, [t[2] / 2, t[3] * .61]);
+      // the fist closes around the staff: it sits a little further than the wrist and turns with the staff more than with the arm
+      const e = o.foreR.end, q = o.foreR, dx = e[0] - q.x, dy = e[1] - (q.y), L = Math.hypot(dx, dy) || 1, h = r.R.grip, t = r.R.staff, x = e[0] + dx / L * 17, y = e[1] + dy / L * 17, turn = Math.atan2(dy, dx);
+      r.put('grip', [x, y, 0], P.staff + (turn - P.staff) * .45, r.k('grip'), r.k('grip'), [h[2] * .69, h[3] * .5]);
+      r.put('staff', [x, y, 0], P.staff, r.k('staff'), r.k('staff') * 1.3, [t[2] / 2, t[3] * .61]);
     } },
 };
 function wings(P, o, r, at, j) { // one painted wing, the other one is its mirror; flap: 1 up, -1 down
@@ -61,6 +65,8 @@ function drawRig(name, P, x, y, h, flip, c = cx) { // false while the picture is
   c.save(); c.translate(x, y); c.scale(flip ? -s : s, s); if (P.fall) c.rotate(P.fall);
   for (const n of (SKEL[name].order ?? ORDER).flatMap(n => n === 'legs' ? legs : n)) {
     const q = o[n]; if (!q) continue; const r = R[q.src ?? n];
+    const im2 = name === 'mage' && worn(n) && IMG[worn(n).id]; // a staff or a cloak that was won takes the place of the usual one
+    if (im2 && ready(im2)) { const staff = n === 'staff', k = (staff ? r[3] * q.sy * 1.02 : 300) / im2.height; c.save(); c.translate(q.x, q.y); c.rotate(q.rot); c.scale(k, k); c.drawImage(im2, -im2.width / 2, -im2.height * (staff ? .61 : .03)); c.restore(); continue; }
     c.save(); c.translate(q.x, q.y); c.rotate(q.rot); c.scale(q.sx * (q.flip ? -1 : 1), q.sy); if (q.own) c.rotate(-q.own); c.drawImage(im, r[0], r[1], r[2], r[3], -q.jx, -q.jy, r[2], r[3]); c.restore();
   }
   c.restore(); return o;
@@ -76,7 +82,7 @@ const POSES = {
   },
   mage(t) { // seen from behind: b < 0 is away from us, towards the monsters. cast 0..1, type 0..1
     const s = Math.sin(t.q * 1.5), c = t.cast ?? 0, y = t.type ?? 0;
-    return { torso: s * .012 - c * .05, puff: 1 + s * .008, head: -s * .015 + c * .1, twist: 0, lean: 0, armL: mixA([-.4, -.1], [-1.15, -.5], Math.max(c, y * .55)), foreL: mixA([-.12 + s * .04, -.1], [-1.75, -.4], Math.max(c, y * .6)), armR: mixA([.62, 0], [1.9, -.2], c), foreR: mixA([.75 + s * .02, 0], [2.5, -.2], c), staff: .02 + s * .01 + c * .3 + y * .03, skirt: s * .012 + c * .05, skirtW: 1 + s * .012 + c * .06, capeH: 1 + s * .015 + y * .03, capeW: 1 + c * .06, cape: 0 };
+    return { torso: s * .012 - c * .05, puff: 1 + s * .008, head: -s * .015 + c * .1, twist: 0, lean: 0, armL: mixA([-.2, -.1], [-1.15, -.5], Math.max(c, y * .55)), foreL: mixA([-.4 + s * .04, -.1], [-1.75, -.4], Math.max(c, y * .6)), armR: mixA([.3, 0], [1.75, -.2], c), foreR: mixA([.98 + s * .02, 0], [2.4, -.2], c), staff: .02 + s * .01 + c * .3 + y * .03, skirt: s * .012 + c * .05, skirtW: 1 + s * .012 + c * .06, capeH: 1 + s * .015 + y * .03, capeW: 1 + c * .06, cape: 0 };
   },
 };
 

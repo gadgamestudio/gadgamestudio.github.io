@@ -60,8 +60,9 @@ function base(i, mode) {
   clearFx(); $('#menu').hidden = true; $('#hud').hidden = false; $('#card').hidden = $('#book').hidden = $('#note').hidden = $('#tip').hidden = $('#coach').hidden = true; document.activeElement?.blur?.();
   document.body.classList.add('run'); focusHint();
 }
-function start(i) { // i = -1 is the endless siege, -3 the mage's trial, -4 the first run
-  base(i, 'drill');
+function start(i, daily = false, again = false) { // i = -1 is the endless siege, -3 the mage's trial, -4 the first run; daily is the task of the day; again: the same battle goes on after its first steps
+  if (!again) STAT.quit(G); base(i, 'drill'); G.daily = daily; G.all = daily && won() > lastStage(); // the course is finished: a battle with all the letters
+  if (!again) STAT.start(G);
   if (G.rise) { Object.assign(G, knownUpTo(0)); G.focus = [...G.known]; return onward(); }
   const steps = [...(S.did.base ? [] : i === 0 ? ['hands', 'spark', 'word'] : ['spark', 'word']), ...(S.did.book || !myBook().length ? [] : ['book', 'cast'])];
   if (steps.length) { Object.assign(G, G.trial ? allLetters() : G.endless ? learned(3) : knownUpTo(i)); return teach(steps); }
@@ -70,8 +71,23 @@ function start(i) { // i = -1 is the endless siege, -3 the mage's trial, -4 the 
   G.focus = G.endless ? weakest(G.known, 4) : stageKeys(i).filter(c => c !== '^');
   if (!G.focus.length) G.focus = weakest(G.known, 4);
   G.chapter = G.endless ? 0 : chapterOf(i); G.finale = !G.endless && (CHAPTERS.includes(i + 1) || i === lastStage());
-  hud(); if (G.endless) nextWave(); else drill();
+  if (daily) {
+    if (G.all) G.focus = weakest(G.known, 4);
+    for (const p of owed(G.known)) { G.miss[p] = 1; G.again.push({ part: p, at: 0 }); } // the dragon has not forgotten the last mistakes
+    if (warmUp()) return;
+  }
+  enter();
 }
+function enter() { hud(); if (G.endless || G.all) nextWave(); else drill(); }
+/* the task of the day begins with two quiet lines: the last mistakes or the weakest keys */
+const warmNeeded = known => known.size >= 8 && S.day.warm !== dayKey();
+function warmUp() {
+  const { known } = learned(); if (!warmNeeded(known)) return false;
+  const parts = repeats(known), g = { ...G, known, caps: false }; G.mode = 'hall'; G.warm = true; G.li = G.ci = 0; G.lastHit = now;
+  G.lines = [0, 1].map(n => { const used = new Set(); let s = ''; for (let k = n; s.length < 25; k++) s += (s ? ' ' : '') + weakWord(g, parts[k % parts.length], used); return s; });
+  drawHall(); hud(); return true;
+}
+function warmed() { S.day.warm = dayKey(); Object.assign(G, { warm: false, mode: 'drill', ok: 0, err: 0, typeMs: 0, combo: 0, best: 0 }); $('#card').hidden = true; enter(); } // the accuracy of the lesson is counted from here
 
 /* ---------- first steps: real monsters that stand and wait ---------- */
 function teach(steps) { G.tutor = { steps, n: -1 }; if (!G.rise) G.focus = []; G.chapter = Math.max(0, G.i >= 0 ? chapterOf(G.i) : 0); nextStep(); }
@@ -88,13 +104,13 @@ function nextStep() {
 }
 function endSteps() {
   if (!G.tutor) return; const { steps } = G.tutor, i = G.i; if (steps.includes('spark')) S.did.base = 1; if (steps.includes('book')) S.did.book = 1; save(); $('#coach').hidden = true;
-  if (G.rise) { G.tutor = null; G.foes = []; G.lock = null; onward(); } else start(i);
+  if (G.rise) { G.tutor = null; G.foes = []; G.lock = null; onward(); } else start(i, G.daily, true);
 }
 /* ---------- the first run: straight into the fight, and it grows as fast as the player does ---------- */
 const RISE = { quick: 420, sure: 750, jump: [1, 3, 6] }; // ms per key of a quick and of a confident player; how many lessons of new keys each of the three kinds gets after a wave
 const riseTop = () => STAGES[S.lang].filter(s => s !== '^').length;
 function onward() { // sparks at once, the hands only for those who look for the keys, then waves with a short lesson before anything new
-  const r = G.rise, at = r.at++;
+  const r = G.rise, at = r.at++; if (at < 8) STAT.send('rise_step', { step: `${at}_${['sparks', 'hands', 'wave_letters', 'word', 'wave_pairs', 'wave_words', 'book', 'boss'][at]}`, skill: r.q });
   if (at === 0) teach(['spark']);
   else if (at === 1) { grade(); if (r.q < 2) teach(['hands']); else onward(); }
   else if (at === 3) { grade(); teach(['word']); }
@@ -315,7 +331,7 @@ function finishWord(f, gap) {
     forget(f.parts || [f.part]);
     if (f.type !== 'boss') { addMana(6); say(`${t().forgot}: ${up(f.part)}`, 1700); ring(fxp(f), fy(f) - foeH(f) * .5, 130, '#ffd76a'); }
     else if (!G.endless) { G.hp = Math.min(LIFE(), G.hp + 1); snd('heal'); say(t().echoClean, 2200); }
-  } else if (f.type === 'boss' && f.parts && !G.finale) f.parts.forEach(p => { delete G.miss[p]; }); // it has been thrown, the next boss brings something else
+  } else if (f.type === 'boss' && f.parts && !G.finale) f.parts.forEach(p => { if (G.miss[p]) G.left = [...(G.left || []), p]; delete G.miss[p]; }); // it has been thrown, the next boss brings something else
   if (kind === 'bolt' && gap < 260) { // a quick pair makes the bolt jump on
     const n = G.perks.roll ? 3 : 1, to = others(f).slice(0, n); if (to.length) floatText(t().chain, fxp(f), fy(f) - foeH(f), ELEMENT.bolt);
     to.forEach(o => { later(90, () => lightning(fxp(f), fy(f) - foeH(f) * .4, fxp(o), fy(o) - foeH(o) * .4)); erase(o, 1); });
@@ -431,21 +447,49 @@ function finish(win) {
   else if (G.rise) { for (let i = provenTo(); i--;) p.stars[i] = Math.max(p.stars[i] || 0, 1); sel = null; }
   else if (G.trial) { if (win) p.trial = Math.max(p.trial, cpm()); }
   else if (win && !G.hall) { stars = a >= 98 ? 3 : a >= 95 ? 2 : a >= 90 ? 1 : 0; p.stars[G.i] = Math.max(p.stars[G.i] || 0, stars); }
+  if (G.i >= 0 || G.rise) p.owe = [...new Set([...memory(), ...(G.left || []), ...p.owe])].filter(x => !G.fixed.has(x) && /^[\p{L}']{1,3}$/u.test(x)).slice(0, 3);
+  const day = ((G.daily && win) || (!!G.rise && !S.day.n)) && markDay(), week = day && S.day.n % 7 === 0 ? S.day.n / 7 : 0, prize = PRIZES[week - 1];
   if (G.i >= 0 || G.trial) p.ease = win ? Math.max(1, p.ease - .1) : Math.min(1.8, p.ease + .15);
-  const gems = Math.round(G.hall ? (a >= 90 ? 12 : 5) : G.kills * .4 + stars * 8 + (G.trial && win ? 20 : 0) + (G.endless ? G.wave * 3 : 0)); S.gems += gems;
+  const gems = Math.round(G.hall ? (a >= 90 ? 12 : 5) : G.kills * .4 + stars * 8 + (G.trial && win ? 20 : 0) + (G.endless ? G.wave * 3 : 0)) + (week && !prize ? WEEK_GEMS : 0); S.gems += gems;
   const got = Object.keys(SPELLS).filter(id => hasSpell(id) && !had.includes(id)); got.forEach(id => { if (S.book.length < 3 && !S.book.includes(id)) S.book.push(id); });
-  save();
-  const course = win && stars && G.i === lastStage(); const rank = !G.rise ? 0 : G.rise.L === riseTop() && G.rise.fast > 1 && a >= 85 ? 2 : won() > 1 ? 1 : 0; G.next = G.rise ? (rank > 1 ? -3 : nextUp()) : G.trial ? (win ? -1 : -3) : course ? -3 : win && stars ? G.i + 1 : G.i;
-  G.res = { win, stars, gems, got, a, course, best, rank }; drawEnd();
+  save(); STAT.end(G, win ? 'win' : 'lose', { stars, stars_n: stars, skill: G.rise?.q });
+  if (day) STAT.send('day_done', { lit: S.day.n, first: !!G.rise, stars }); if (prize) STAT.send('prize', { item: prize.id });
+  const course = win && stars && G.i === lastStage() && !G.all; const rank = !G.rise ? 0 : G.rise.L === riseTop() && G.rise.fast > 1 && a >= 85 ? 2 : won() > 1 ? 1 : 0; G.next = G.rise ? (rank > 1 ? -3 : nextUp()) : G.trial ? (win ? -1 : -3) : G.all ? (win ? -1 : G.i) : course ? -3 : win && stars ? G.i + 1 : G.i;
+  G.res = { win, stars, gems, got, a, course, best, rank, day, prize, first: day && !!G.rise }; drawEnd();
 }
 function drawEnd() {
+  if (G.res.day) return drawDay();
   const { win, stars, gems, got, a, course, best, rank } = G.res, weak = slowest([...G.known], 3).map(up), c = $('#card'); c.className = 'end'; c.hidden = false;
   const mins = Math.floor(LANGS.reduce((s, l) => s + (S[l].days[dayKey()]?.ms || 0), 0) / 60000);
   c.innerHTML = `<h2>${G.rise ? t().risen : G.hall ? t().hallDone : G.endless ? t().over : win ? t().win : t().lose}</h2>${win && !G.hall && !G.trial && !G.rise ? `<div class="st">${starHtml(stars)}</div>` : ''}
     <div class="fig">${figs([...(G.endless ? [[G.wave, t().reached]] : G.trial ? inWords() ? [] : [[Math.round(cpm() / 5), t().wpm]] : []), [a + '%', t().acc], [speed(cpm()), t().cpm], [G.best, t().combo], ['+' + gems, many(gems, t().gems)]])}</div>
-    ${got.map(id => `<div class="got"><img src="${pictureUrl('icon' + SPELLS[id].icon)}" alt=""><span><small>${t().learned}</small><b>${t().spells[id][0]}</b>${S.book.includes(id) ? t().spells[id][1] : `${t().swapFor} <span class="sw">${S.book.map(o => `<button data-swap="${o}" data-in="${id}" title="${t().spells[o][0]}" aria-label="${t().spells[o][0]}"><img src="${pictureUrl('icon' + SPELLS[o].icon)}" alt=""></button>`).join('')}</span>`}</span></div>`).join('')}
-    <p>${G.rise ? t().risenV[rank] : course ? t().courseDone : G.endless ? (G.wave > best && !endlessLife() ? `<b class="rec">${t().newBest}</b>` : best ? `${t().best2} ${best}` : '') : G.trial && win ? t().trialWon : G.hall ? '' : !win ? t().loseTip : !stars ? t().low : stars > 1 ? t().great : t().good}</p>${G.fixed.size && !G.hall ? `<p class="mended">${t().mended}: <b>${esc([...G.fixed].slice(0, 6).map(up).join('  '))}</b></p>` : ''}<p class="hint">${weak.length ? `${t().weak}: <b>${esc(weak.join('  '))}</b> &nbsp; ` : ''}${t().today}: <b>${mins} / 10 ${t().min}</b> &nbsp; ${t().streak}: <b>${dayStreak()}</b></p>
+    ${gotHtml(got)}
+    <p>${G.rise ? t().risenV[rank] : course ? t().courseDone : G.endless ? (G.wave > best && !endlessLife() ? `<b class="rec">${t().newBest}</b>` : best ? `${t().best2} ${best}` : '') : G.trial && win ? t().trialWon : G.hall ? '' : !win ? t().loseTip : !stars ? t().low : stars > 1 ? t().great : t().good}</p>${G.fixed.size && !G.hall ? `<p class="mended">${t().mended}: <b>${esc([...G.fixed].slice(0, 6).map(up).join('  '))}</b></p>` : ''}<p class="hint">${weak.length ? `${t().weak}: <b>${esc(weak.join('  '))}</b> &nbsp; ` : ''}${t().today}: <b>${mins} / 10 ${t().min}</b></p>
     <div class="go"><button class="main" id="cGo">${G.trial && win ? t().siege : course || G.next === -3 && G.rise ? t().trial : G.rise ? `${t().level} ${G.next + 1}: ${keyHtml(G.next)}` : G.next !== G.i ? t().next : t().again}</button>${G.hall || G.rise || (G.trial && !win) ? '' : `<button class="alt" id="cWeak">${t().trainWeak}</button>`}<button class="alt" id="cMenu">${t().menu}</button></div>`;
+}
+const gotHtml = got => got.map(id => `<div class="got"><img src="${pictureUrl('icon' + SPELLS[id].icon)}" alt=""><span><small>${t().learned}</small><b>${t().spells[id][0]}</b>${S.book.includes(id) ? t().spells[id][1] : `${t().swapFor} <span class="sw">${S.book.map(o => `<button data-swap="${o}" data-in="${id}" title="${t().spells[o][0]}" aria-label="${t().spells[o][0]}"><img src="${pictureUrl('icon' + SPELLS[o].icon)}" alt=""></button>`).join('')}</span>`}</span></div>`).join('');
+/* the end of the task of the day */
+function week() { // seven keys of this week: those that shine, the one of today, the gift
+  const n = lit(), done = dayDone(), from = Math.floor((done ? n - 1 : n) / 7) * 7, p = PRIZES[from / 7], gift = !p ? 'gem' : p.part === 'staff' ? 'set_staff' : p.id;
+  return `<span class="week">${[1, 2, 3, 4, 5, 6, 7].map(i => `<i class="${from + i <= n ? 'on' : ''} ${from + i === n + !done ? 'now' : ''}">${i === 7 ? `<img src="${pictureUrl(gift)}" alt="">` : from + i}</i>`).join('')}</span>`;
+}
+const prizeLine = () => { const [name, left] = nextPrize(); return fill(t().prizeIn, name, `${left} ${many(left, t().days)}`); };
+function drawDay() {
+  const { stars, gems, got, a, course, prize, first } = G.res, c = $('#card'), n = S.day.n, owe = P().owe, mended = [...G.fixed].slice(0, 3), next = nextUp();
+  const box = (img, small, mid, text) => `<div class="got"><img src="${pictureUrl(img)}" alt=""><span><small>${small}</small>${mid}${text}</span></div>`;
+  const keys = l => `<b class="mk lit">${l.map(x => `<i>${esc(x)}</i>`).join('')}</b>`, marks = l => `<b class="mk">${l.map(x => `<u>${esc(up(x))}</u>`).join('')}</b>`, runes = i => STAGES[S.lang][i] === '^' ? ['Shift'] : [...up(STAGES[S.lang][i])];
+  const left = got.length ? gotHtml(got) : first ? (won() ? box('set_progress', t().know, keys(P().stars.flatMap((s, i) => s ? runes(i) : []).slice(0, 8)), `${t().counted}: ${won()}`) : '') : G.all || course ? '' : box('set_staff', stars ? t().dayNext : t().dayRetry, keys(runes(next)), stars ? '' : t().dayNeed);
+  const right = owe.length ? box('boss2', t().mem, marks(owe), t().dayBack) : mended.length ? box('boss2', t().mended, marks(mended), '') : '';
+  const more = G.next === -3 ? t().trial : G.next === -1 ? t().siege : first ? `${t().level} ${G.next + 1}: ${keyHtml(G.next)}` : stars ? t().dayMore : t().again;
+  c.className = 'end day'; c.hidden = false;
+  c.innerHTML = `<h2>${first ? t().dayOne : n % 7 ? t().dayOver : t().weekDone}</h2>${stars ? `<div class="st">${starHtml(stars)}</div>` : ''}${week()}<p class="big">${course ? t().courseDone : `${t().day} ${n}${prize ? '' : `. ${prizeLine()}`}`}</p>
+    <div class="fig">${figs([[a + '%', t().acc], [speed(cpm()), t().cpm], ['+' + gems, many(gems, t().gems)]])}</div><div class="pair">${left}${right}</div>
+    <div class="go"><button class="main" id="cGo">${prize ? t().prizeOpen : first ? more : t().tillTomorrow}</button>${prize ? '' : `<button class="alt" id="${first ? 'cMenu' : 'cMore'}">${first ? t().tillTomorrow : more}</button>`}</div>`;
+}
+function drawPrize() {
+  const { prize } = G.res, c = $('#card'); want(prize.id); c.className = 'end day prize'; G.cardAt = now; G.gift = true; snd('win');
+  c.innerHTML = `<h2>${t().prizeGot}</h2><div class="pbox ${prize.part}" style="--g:${prize.glow || '#ffd672'}"><img class="ray" src="${pictureUrl('fx_circle')}" alt=""><img class="it" src="${pictureUrl(prize.id)}" alt=""></div><b class="pname">${t().prizes[PRIZES.indexOf(prize)]}</b><p class="big">${prizeLine()}</p>
+    <div class="go"><button class="main" id="cGo">${t().wearIt}</button><button class="alt" id="cMenu">${t().notNow}</button></div>`;
 }
 // in full screen the browser keeps Esc for itself (inside a frame it cannot be taken over), so another key is shown there
 function pause(on) {
@@ -460,38 +504,41 @@ function pause(on) {
     <div class="go"><button class="main" id="cGo">${t().resume}</button><button class="alt" id="cMenu"><img src="${pictureUrl('set_map')}" alt="">${t().quit}</button></div>`;
 }
 function toMenu() {
+  STAT.quit(G);
   if (G?.endless && G.mode !== 'end' && !endlessLife()) P().best = Math.max(P().best, G.wave - 1);
-  tab = G?.i >= 0 ? 0 : -1; if (G?.i >= 0) sel = G.mode === 'end' ? G.next : G.i;
+  tab = G?.i >= 0 && !G.res?.day ? 0 : -1; if (G?.i >= 0) sel = G.mode === 'end' ? G.next : G.i;
   if (G?.rise) sel = null; G = null; clearFx(); save(); $('#hud').hidden = $('#card').hidden = $('#note').hidden = $('#book').hidden = $('#tip').hidden = $('#coach').hidden = $('#mem').hidden = true; document.body.classList.remove('run'); menu();
 }
-function cardGo() { if (G.paused) pause(false); else if (G.mode === 'end') G.hall ? hall(G.hallKind) : start(G.endless ? -1 : G.next); }
+function cardGo() { if (G.paused) pause(false); else if (G.mode !== 'end') return;
+  else if (G.gift) { const { part, id } = G.res.prize; S.wear[part] = id; STAT.send('wear', { item: id, from: 'gift' }); toMenu(); } else if (G.res.prize) drawPrize(); else if (G.res.day && !G.res.first) toMenu();
+  else G.hall ? hall(G.hallKind) : start(G.endless ? -1 : G.next, G.daily && !G.win); }
 
 /* ---------- quiet hall ---------- */
 function hall(kind) {
-  base(-2, 'hall'); Object.assign(G, learned()); G.hallKind = kind; G.chapter = 0; G.focus = weakest(G.known, 3); G.lines = genLines(G, kind); G.li = G.ci = 0; G.lastHit = now; drawHall(); hud();
+  STAT.quit(G); base(-2, 'hall'); STAT.start(G); Object.assign(G, learned()); G.hallKind = kind; G.chapter = 0; G.focus = weakest(G.known, 3); G.lines = genLines(G, kind); G.li = G.ci = 0; G.lastHit = now; drawHall(); hud();
 }
 function drawHall() {
   const c = $('#card'), s = G.lines[G.li]; c.className = 'hall'; c.hidden = false;
-  c.innerHTML = `<p class="hint">${t().hallKinds[G.hallKind][0]}, ${t().line} ${G.li + 1} / ${G.lines.length}</p><div class="ln">${s.split(' ').map((w, n, a) => { const o = a.slice(0, n).join(' ').length + (n ? 1 : 0); return `<span>${[...(n < a.length - 1 ? w + ' ' : w)].map((ch, k) => { const i = o + k; return `<i class="${i < G.ci ? 'ok' : i === G.ci ? 'cur' : ''}">${ch === ' ' ? '&nbsp;' : esc(ch)}</i>`; }).join('')}</span>`; }).join('')}</div><p class="nx">${esc(G.lines[G.li + 1] || '')}</p>`;
+  c.innerHTML = `<p class="hint">${G.warm ? t().warm : t().hallKinds[G.hallKind][0]}, ${t().line} ${G.li + 1} / ${G.lines.length}</p><div class="ln">${s.split(' ').map((w, n, a) => { const o = a.slice(0, n).join(' ').length + (n ? 1 : 0); return `<span>${[...(n < a.length - 1 ? w + ' ' : w)].map((ch, k) => { const i = o + k; return `<i class="${i < G.ci ? 'ok' : i === G.ci ? 'cur' : ''}">${ch === ' ' ? '&nbsp;' : esc(ch)}</i>`; }).join('')}</span>`; }).join('')}</div><p class="nx">${esc(G.lines[G.li + 1] || '')}</p>`;
 }
-function hallNext() { if (++G.ci >= G.lines[G.li].length) { G.ci = 0; G.li++; gather(); snd('spark'); ring(...staffTip(), 130, ELEMENT.ice); if (G.li >= G.lines.length) return finish(true); } drawHall(); hud(); }
+function hallNext() { if (++G.ci >= G.lines[G.li].length) { G.ci = 0; G.li++; gather(); snd('spark'); ring(...staffTip(), 130, ELEMENT.ice); if (G.li >= G.lines.length) return G.warm ? warmed() : finish(true); } drawHall(); hud(); }
 
 /* ---------- hud ---------- */
 let noteT = 0;
 function say(s, ms) { if (!G || G.mode !== 'wave') return; const n = $('#note'); n.textContent = s; n.hidden = false; noteT = now + ms; }
 function hud() {
   $('#hearts').innerHTML = G.hall ? '' : endlessLife() ? '<i></i><i class="inf"></i>' : Array.from({ length: LIFE() }, (_, i) => `<i class="${i < G.hp ? '' : 'off'}"></i>`).join('');
-  $('#wv b').innerHTML = G.tutor ? t().howto : G.hall ? t().hall : G.mode === 'drill' ? `${t().level} ${G.i + 1}` : `${t().wave} ${G.wave}${G.endless ? (P().best ? ` <small>${t().best2} ${P().best}</small>` : '') : ' / ' + lastWave()}`;
-  $('#wv s').style.width = (G.rise && G.tutor ? (G.rise.at - 1) / 7 * 100 : G.tutor ? Math.max(0, G.tutor.n) / G.tutor.steps.length * 100 : G.hall ? (G.li / G.lines.length) * 100 : G.mode === 'drill' ? 0 : G.done / G.total * 100) + '%';
+  $('#wv b').innerHTML = G.tutor ? t().howto : G.warm ? t().warm : G.hall ? t().hall : G.mode === 'drill' ? `${t().level} ${G.i + 1}` : `${t().wave} ${G.wave}${G.endless ? (P().best ? ` <small>${t().best2} ${P().best}</small>` : '') : ' / ' + lastWave()}`;
+  $('#wv s').style.width = (G.rise && G.tutor ? (G.rise.at - 1) / 7 * 100 : G.tutor ? Math.max(0, G.tutor.n) / G.tutor.steps.length * 100 : G.hall || G.warm ? (G.li / G.lines.length) * 100 : G.mode === 'drill' ? 0 : G.done / G.total * 100) + '%';
   const book = !G.hall && myBook().length > 0, m = $('#mana'); m.hidden = !book || noBook(); if (book) { $('#mana s').style.width = G.mana + '%'; const can = G.mana >= Math.min(...myBook().map(id => SPELLS[id].cost)); $('#mana b').innerHTML = `${t().mana} ${Math.floor(G.mana)}${can ? ` <kbd>${t().space}</kbd>` : ''}`; m.className = can ? 'full' : ''; }
   $('#hCombo').textContent = G.combo; $('#hAcc').textContent = Math.floor(acc() * 100) + '%'; $('#hCpm').textContent = speed(cpm());
-  const mem = G.hall || G.tutor || G.mode === 'drill' ? [] : memory(), key = mem.slice(0, 4).join() + mem.length + G.memAt, box = $('#mem'); box.hidden = !mem.length;
+  const mem = G.hall || G.warm || G.tutor || G.mode === 'drill' ? [] : memory(), key = mem.slice(0, 4).join() + mem.length + G.memAt, box = $('#mem'); box.hidden = !mem.length;
   if (key !== G.memKey) { G.memKey = key; box.innerHTML = `<i></i><span>${t().mem}</span>${mem.slice(0, 4).map(p => `<b class="${p === G.memAt ? 'new' : ''}">${esc(up(p))}</b>`).join('')}${mem.length > 4 ? `<em>+${mem.length - 4}</em>` : ''}`; G.memAt = ''; }
   const l = document.querySelectorAll('.num span'); [t().combo, t().acc, t().cpm].forEach((s, i) => { l[i].textContent = s; });
 }
 
 /* ---------- menu ---------- */
-let sel = null, tab = -1; // -1 is the home screen, then the map, the grimoire, the quiet hall, the settings and the progress
+let sel = null, tab = -1; // -1 is the home screen, then the map, the grimoire, the quiet hall, the settings, the progress and the wardrobe
 const starHtml = n => [1, 2, 3].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('');
 const seg = (id, opts, cur, cls = '') => `<div class="seg ${cls}">${opts.map((o, i) => `<button data-s="${id}" data-v="${i}" aria-pressed="${i === cur}">${o}</button>`).join('')}</div>`;
 const row = (icon, label, ctl, cls = '') => `<div class="row ${cls}"><img src="${pictureUrl(icon)}" alt=""><span>${label}</span>${ctl}</div>`;
@@ -516,9 +563,33 @@ const siegeOpen = () => S.open || won() >= 4 || P().trial;
 function home() {
   const v = t().tileV, wpm = P().trial ? `${Math.round(P().trial / 5)} ${t().wpm}` : v[0], note = siegeOpen() ? (P().best ? `${t().best}: ${P().best}` : v[1]) : t().siegeLock;
   const b = (attr, icon, name, text, off) => `<button class="tile" ${attr} ${off ? 'disabled' : ''}><img src="${pictureUrl(icon)}" alt=""><b>${name}</b><span>${text}</span></button>`;
-  return `<main class="home"><button class="main play" id="bPlay"><img src="${pictureUrl('set_staff')}" alt=""><b>${t().play}</b><span>${t().level} ${sel + 1}: ${keyHtml(sel)}</span></button>
-  <div class="tiles">${b('data-t="0"', 'set_map', t().tabs[0], `${won()} / ${lastStage() + 1}`)}${b('id="bTrial"', 'set_trial', t().trial, wpm)}${b('data-t="1"', 'set_tips', t().tabs[1], `${S.gems} ${many(S.gems, t().gems)}`)}${b('id="bSiege"', 'set_siege', t().siege, note, !siegeOpen())}${b('data-t="2"', 'set_hall', t().tabs[2], v[2])}${b('id="bHow"', 'set_steps', t().howto, v[3])}</div>
+  const big = (icon, name, text, steps = []) => `<button class="main play ${steps.length ? 'task' : ''}" id="bPlay"><img src="${pictureUrl(icon)}" alt=""><b>${name}</b><span>${text}</span>${steps.length ? `<em>${steps.map(x => `<img src="${pictureUrl(x)}" alt="">`).join('')}</em>` : ''}</button>`, fight = `${t().level} ${sel + 1}: ${keyHtml(sel)}`;
+  return `<main class="home">${green() ? big('set_steps', t().howto, v[3]) : dayDone() ? big('set_staff', t().play, fight) : big('set_pace', t().dayTask, ...task())}${strip()}
+  <div class="tiles">${b('data-t="0"', 'set_map', t().tabs[0], `${won()} / ${lastStage() + 1}`)}${b('id="bTrial"', 'set_trial', t().trial, wpm)}${b('data-t="1"', 'set_tips', t().tabs[1], `${S.gems} ${many(S.gems, t().gems)}`)}${b('id="bSiege"', 'set_siege', t().siege, note, !siegeOpen())}${b('data-t="2"', 'set_hall', t().tabs[2], v[2])}${green() ? b('id="bFight"', 'set_staff', t().play, fight) : b('id="bHow"', 'set_steps', t().howto, v[3])}</div>
   <div class="tiles small">${b('data-t="3"', 'set_gear', t().tabs[3], '')}${b('data-t="4"', 'set_progress', t().tabs[4], '')}</div></main>`;
+}
+const green = () => !S.day.n && LANGS.every(l => !S[l].stars.length && !S[l].trial); // the first run is still ahead
+function task() { // the words and the pictures of the big button: what the task of the day is made of
+  const i = nextUp(), { known } = learned(), all = won() > lastStage(), warm = warmNeeded(known), rep = warm ? `, ${t().dayRep} ${esc(repeats(known).map(up).join(', '))}` : '';
+  return [(all ? t().dayAll : `${t().level} ${i + 1}: ${keyHtml(i)}`) + rep, [...(warm ? ['set_hall'] : []), all ? 'set_siege' : 'set_staff', 'boss' + Math.max(0, chapterOf(i))]];
+}
+function strip() {
+  const n = lit(), out = S.day.n - n;
+  return `<button class="strip" data-t="5" aria-label="${t().tabs[5]}">${week()}<span><b>${n ? `${n} ${many(n, t().days)}` : t().firstDay}</b><small>${dayDone() ? t().seeYou : out ? `${t().dimmed}: ${out}` : prizeLine()}</small></span><img src="${pictureUrl('set_arrow')}" alt=""></button>`;
+}
+/* the wardrobe: gifts for the weeks, they stay for ever and only change the look */
+function wardrobe() {
+  const own = prizesWon(), left = nextPrize()[1]; PRIZES.slice(0, own).forEach(p => want(p.id));
+  return `<canvas id="dress"></canvas><div class="wgrid">${PRIZES.map((p, i) => { const on = worn(p.part) === p; return `<button data-wear="${i}" ${i < own ? '' : 'disabled'} aria-pressed="${on}"><em><img src="${pictureUrl(p.id)}" alt=""></em><b>${t().prizes[i]}</b><span>${on ? t().worn : i < own ? t().wearIt : i === own ? fill(t().still, `${left} ${many(left, t().days)}`) : `${t().weekNo} ${i + 1}`}</span>${i < own ? '' : `<img class="lk" src="${pictureUrl('set_lock')}" alt="">`}</button>`; }).join('')}</div>`;
+}
+function dressUp() { // the mage in the wardrobe breathes and tries everything on at once
+  const el = $('#dress'), w = el?.clientWidth, h = el?.clientHeight; if (!w || !ready(IMG.rig_mage)) return;
+  const k = devicePixelRatio * Z, c = el.getContext('2d'); if (el.width !== Math.round(w * k)) { el.width = Math.round(w * k); el.height = Math.round(h * k); }
+  c.setTransform(k, 0, 0, k, 0, 0); c.clearRect(0, 0, w, h); const x = w * .31, y = h - 10, H = h * .84;
+  c.fillStyle = '#0007'; c.beginPath(); c.ellipse(x, y - 3, H * .24, H * .035, 0, 0, 7); c.fill();
+  const pose = POSES.mage({ q: now / 1000 || 0 }), o = solve('mage', pose).staff, s = H / restH('mage'), l = o.jy * o.sy * .93; drawRig('mage', pose, x, y, H, false, c);
+  const sx = x + (o.x + Math.sin(o.rot) * l) * s, sy = y + (o.y - Math.cos(o.rot) * l) * s, g = c.createRadialGradient(sx, sy, 0, sx, sy, H * .2), col = worn('staff')?.glow || '#ffd48a';
+  g.addColorStop(0, col + '88'); g.addColorStop(1, col + '00'); c.globalCompositeOperation = 'lighter'; c.fillStyle = g; c.fillRect(0, 0, w, h); c.globalCompositeOperation = 'source-over';
 }
 const langs = () => `<div class="langs">${choice('lang', LANGS.map(l => [l, COURSES[l]]), t().course)}${choice('ui', Object.entries(UI_NAMES), t().iface)}</div>`;
 // what one more level gives
@@ -546,7 +617,7 @@ function progress() {
   const d = P().days, keys = Object.keys(d).sort(), rate = x => x && x.ms > 5000 ? speed(x.ok / (x.ms / 60000)) : 0, both = LANGS.reduce((s, l) => s + (S[l].days[dayKey()]?.ms || 0), 0) / 60000;
   const nowR = rate(d[dayKey()]), firstR = rate(d[keys[0]]), last = keys.slice(-14).filter(k => rate(d[k])), top = Math.max(speed(60), ...last.map(k => rate(d[k])));
   const slow = Object.entries(P().pairs).filter(([p]) => /^[\p{L}']+$/u.test(p)).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  return `<div class="fig left">${figs([[`${Math.floor(both)} ${t().min}`, t().today], [dayStreak(), t().streak], [nowR || t().noData, `${t().speedNow}, ${t().cpm}`], [firstR || t().noData, t().speedFirst]])}</div><div class="goal"><s style="width:${clamp(both * 10, 0, 100)}%"></s></div><p class="hint">${t().goal}</p>
+  return `<div class="fig left">${figs([[`${Math.floor(both)} ${t().min}`, t().today], [lit(), t().streak], [nowR || t().noData, `${t().speedNow}, ${t().cpm}`], [firstR || t().noData, t().speedFirst]])}</div><div class="goal"><s style="width:${clamp(both * 10, 0, 100)}%"></s></div><p class="hint">${t().goal}</p>
   ${last.length > 1 ? `<div class="bars">${last.map(k => `<div><b>${rate(d[k])}</b><i style="height:${Math.round(rate(d[k]) / top * 90)}px"></i><span>${k.slice(8)}.${k.slice(5, 7)}</span></div>`).join('')}</div>` : ''}
   <div class="two"><div><h2>${t().keys}</h2><div class="kb">${ROWS.map(([off, codes]) => [off, !ISO.includes(S.lang) ? codes : codes.includes('Backslash') ? codes.filter(c => c !== 'Backslash') : codes.includes('Quote') ? [...codes, 'Backslash'] : codes]).slice(digitsUsed() ? 0 : 1).map(([off, codes]) => `<div style="padding-left:${off / 15 * 100}%">${codes.map(c => `<span style="--c:${FCOL[FINGER[c]]};--o:${(conf(charAt[c]) * .85).toFixed(2)}"><b>${esc(up(charAt[c]))}</b></span>`).join('')}</div>`).join('')}</div><p class="hint">${t().keysNote}</p></div>
   <div><h2>${t().slowPairs}</h2>${slow.length ? `<div class="prs">${slow.map(([p, ms]) => `<span><b>${esc(p)}</b>${ms} ms</span>`).join('')}</div>` : `<p class="hint">${t().noData}</p>`}</div></div>
@@ -557,26 +628,30 @@ let part = 0; // the open tab of the settings
 let turned = false; // another page starts from its top
 const titles = () => { document.documentElement.lang = S.ui; document.title = t().title; };
 function menu() {
-  if (sel === null || sel > openTo()) sel = nextUp();
+  if (sel === null || sel < 0 || sel > openTo()) sel = nextUp();
   const m = $('#menu'), top = m.querySelector?.('main')?.scrollTop || 0; m.hidden = false; titles();
   const at = tab; m.className = at < 0 ? 'at-home' : at === 0 ? 'at-map' : 'at-page';
   const warn = touch() ? `<p class="warn">${t().touch}</p>` : '';
   m.innerHTML = at < 0 ? `<header><h1>${t().title}</h1><p class="slogan">${t().slogan}</p></header>${warn}${home()}`
-    : `<nav><button class="alt back" data-t="-1" aria-label="${t().back}"><img src="${pictureUrl('set_arrow')}" alt=""></button><h1>${t().tabs[at]}</h1>${at === 1 ? `<b class="gem">${S.gems}</b>` : ''}<button class="main" id="bPlay">${t().play}: ${keyHtml(sel)}</button></nav>${warn}<main class="${at ? 'sheet' : 'map'}${at === 3 ? ' sets' : ''}">${[journey, grimoire, hallPage, difficulty, progress][at]()}</main>`;
+    : `<nav><button class="alt back" data-t="-1" aria-label="${t().back}"><img src="${pictureUrl('set_arrow')}" alt=""></button><h1>${t().tabs[at]}</h1>${at === 1 ? `<b class="gem">${S.gems}</b>` : ''}<button class="main" id="bPlay">${dayDone() || sel !== nextUp() ? t().play : t().dayTask}: ${keyHtml(sel)}</button></nav>${warn}<main class="${at ? 'sheet' : 'map'}${at === 3 ? ' sets' : at === 5 ? ' ward' : ''}">${[journey, grimoire, hallPage, difficulty, progress, wardrobe][at]()}</main>`;
   const page = m.querySelector?.('main'); if (page) page.scrollTop = turned ? 0 : top; turned = false; focusHint();
 }
+// the next lesson is the task of the day wherever it is started from
+const begin = () => tab < 0 && green() ? start(HOWTO) : tab < 0 && !dayDone() ? start(nextUp(), true) : start(sel, sel === nextUp() && !dayDone());
 // inside a frame of a site the keyboard is silent until the first click
 const focusHint = () => { const e = $('#click'); e.textContent = t().clickMe; e.hidden = document.hasFocus?.() !== false || (!!G && !G.paused && !G.rise); };
 $('#menu').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset, v = +d.v; let back = null;
-  if (b.id === 'bPlay') return start(sel);
+  if (b.id === 'bPlay') return begin();
+  if (b.id === 'bFight') return start(sel, !dayDone());
   if (b.id === 'bSiege') return start(-1);
   if (b.id === 'bTrial') return start(-3);
   if (b.id === 'bHow') return start(HOWTO);
   if (d.hall) return hall(+d.hall);
   if (d.t) { back = +d.t < 0 ? `[data-t="${tab}"]` : '.back'; tab = +d.t; turned = true; snd('book'); }
   if (d.p) { part = +d.p; turned = true; back = `[data-p="${d.p}"]`; snd('spark'); }
-  if (d.i) { if (+d.i === sel && (e.detail === 0 || e.detail > 1)) return start(sel); sel = +d.i; back = `[data-i="${sel}"]`; }
+  if (d.i) { if (+d.i === sel && (e.detail === 0 || e.detail > 1)) return begin(); sel = +d.i; back = `[data-i="${sel}"]`; }
+  if (d.wear) { const { part: p, id } = PRIZES[d.wear]; S.wear[p] = S.wear[p] === id ? '' : id; if (S.wear[p]) STAT.send('wear', { item: id, from: 'wardrobe' }); back = `[data-wear="${d.wear}"]`; snd('spark'); }
   if (d.preset) { S.preset = +d.preset; if (PRESETS[S.preset]) S.diff = { ...PRESETS[S.preset] }; back = `[data-preset="${d.preset}"]`; }
   if (d.take) { const on = S.book.filter(hasSpell).includes(d.take); S.book = S.book.filter(x => x !== d.take); if (!on) S.book = [d.take, ...S.book.filter(hasSpell)].slice(0, 3); back = `[data-take="${d.take}"]`; }
   if (d.up) { const L = spellLv(d.up); if (S.gems >= UPGRADE[L]) { S.gems -= UPGRADE[L]; S.spells[d.up] = L + 1; snd('heal'); } back = `[data-take="${d.up}"]`; }
@@ -600,14 +675,14 @@ function slide(e) {
 }
 for (const id of ['#menu', '#card']) for (const ev of ['input', 'change']) $(id).addEventListener(ev, slide);
 $('#menu').addEventListener('change', e => { // the course and the language of the interface
-  const k = e.target.dataset.c; if (!k) return; S[k] = e.target.value; if (k === 'lang') sel = null;
+  const k = e.target.dataset.c; if (!k) return; S[k] = e.target.value; STAT.send(k === 'lang' ? 'course_pick' : 'ui_pick', { from: 'menu' }); if (k === 'lang') sel = null;
   setLayout(); save(); menu(); if (tabbed) $(`[data-c="${k}"]`)?.focus({ preventScroll: true });
 });
 $('#coach').addEventListener('click', e => { if (e.target.closest('#bLang')) pause(true); else if (e.target.closest('#bSkip')) { if (G.book) closeBook(); endSteps(); } });
 $('#card').addEventListener('change', e => { // the first run may turn out to be in a wrong course
-  const k = e.target.dataset?.c; if (!k) return; S[k] = e.target.value; setLayout(); save(); titles(); if (k === 'lang') start(HOWTO); pause(true); if (tabbed) $(`#card [data-c="${k}"]`)?.focus({ preventScroll: true });
+  const k = e.target.dataset?.c; if (!k) return; S[k] = e.target.value; STAT.send(k === 'lang' ? 'course_pick' : 'ui_pick', { from: 'first_run' }); setLayout(); save(); titles(); if (k === 'lang') start(HOWTO); pause(true); if (tabbed) $(`#card [data-c="${k}"]`)?.focus({ preventScroll: true });
 });
-$('#card').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.mute) { mute(b.dataset.mute); save(); pause(true); } else if (b.dataset.swap) { S.book[S.book.indexOf(b.dataset.swap)] = b.dataset.in; save(); drawEnd(); } else if (b.dataset.p) takePerk(+b.dataset.p); else if (b.id === 'cGo') cardGo(); else if (b.id === 'cMenu') toMenu(); else if (b.id === 'cWeak') hall(0); });
+$('#card').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.mute) { mute(b.dataset.mute); save(); pause(true); } else if (b.dataset.swap) { S.book[S.book.indexOf(b.dataset.swap)] = b.dataset.in; save(); drawEnd(); } else if (b.dataset.p) takePerk(+b.dataset.p); else if (b.id === 'cGo') cardGo(); else if (b.id === 'cMore') start(G.next); else if (b.id === 'cMenu') toMenu(); else if (b.id === 'cWeak') hall(0); });
 $('#bPause').addEventListener('click', e => { e.currentTarget.blur(); pause(!G.paused); });
 
 /* ---------- input ---------- */
@@ -635,7 +710,7 @@ addEventListener('keydown', e => {
   if ((!G || G.paused || G.mode === 'end') && e.key.startsWith('Arrow')) { e.preventDefault(); return moveFocus(e.key.slice(5)); }
   if (!G) {
     if ((e.key === 'Escape' || e.key === 'Backspace') && tab >= 0) { e.preventDefault(); tab = -1; turned = true; return menu(); }
-    if (e.key === 'Enter' && !onButton(e)) { e.preventDefault(); if (!e.repeat) start(sel); } return;
+    if (e.key === 'Enter' && !onButton(e)) { e.preventDefault(); if (!e.repeat) begin(); } return;
   }
   if (e.key === 'Backspace' && G.mode === 'end' && !G.paused) { e.preventDefault(); if (!e.repeat && now - G.cardAt > 700) toMenu(); return; }
   if (e.key === 'Escape') { e.preventDefault(); if (e.repeat || (G.paused && Date.now() - shrunkAt < 500)) return; // this very Esc has just closed the full screen
@@ -653,7 +728,7 @@ addEventListener('blur', () => { if (G && !G.paused) pause(true); focusHint(); }
 addEventListener('focus', focusHint);
 addEventListener('pointerdown', () => setTimeout(focusHint, 60));
 addEventListener('pagehide', save); // a closed tab keeps what has been typed
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (G && !G.paused) pause(true); save(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (G && !G.paused) pause(true); save(); } else if (!G) menu(); }); // the page may have been left open till the next day
 // a game page inside a site: the wheel, the arrows and Space must not scroll the site, the right button must not open a menu
 addEventListener('wheel', e => { const box = e.target.closest?.('main,#card'); if (!box || box.scrollHeight <= box.clientHeight + 1) e.preventDefault(); }, { passive: false });
 addEventListener('contextmenu', e => e.preventDefault());
@@ -696,11 +771,11 @@ let last = 0;
 let busy = false, booted = false, waitFrom = null;
 function waiting(ts) {
   if (G ? G.shown : booted) return false;
-  const box = $('#load'), need = G ? ['field' + G.chapter, ...FIRST].map(k => { want(k); return IMG[k]; }) : [IMG.title, ...$('#menu').querySelectorAll('img')], n = need.filter(ready).length;
+  const box = $('#load'), need = G ? ['field' + G.chapter, ...FIRST, ...['staff', 'cape'].map(p => worn(p)?.id).filter(Boolean)].map(k => { want(k); return IMG[k]; }) : [IMG.title, ...$('#menu').querySelectorAll('img')], n = need.filter(ready).length;
   waitFrom ??= ts; const done = n === need.length || ts - waitFrom > (G ? 15000 : 8000);
-  if (done) { booted = true; waitFrom = null; if (G) G.shown = true; if (!box.hidden) { box.classList.add('off'); setTimeout(() => { if (box.classList.contains('off')) box.hidden = true; }, 380); } return false; }
+  if (done) { STAT.opened(); booted = true; waitFrom = null; if (G) G.shown = true; if (!box.hidden) { box.classList.add('off'); setTimeout(() => { if (box.classList.contains('off')) box.hidden = true; }, 380); } return false; }
   box.hidden = false; box.classList.remove('off'); box.querySelector('b').textContent = document.title; box.querySelector('small').textContent = t().load; box.querySelector('s').style.width = 6 + n / need.length * 94 + '%'; return true;
 }
-function frame(ts) { const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts; busy = waiting(ts); if (!busy && (!G || !G.paused)) step(dt); draw(G?.paused ? 0 : dt); music(); requestAnimationFrame(frame); }
+function frame(ts) { const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts; busy = waiting(ts); if (!busy && (!G || !G.paused)) step(dt); draw(G?.paused ? 0 : dt); if (!G && tab === 5) dressUp(); music(); requestAnimationFrame(frame); }
 resize(); if (newcomer() && !touch()) { titles(); start(HOWTO); } else menu(); requestAnimationFrame(frame); // a new player lands in the fight, not in a menu
 window.klyaksopad = { get G() { return G; }, get S() { return S; }, step, draw, wanted, advice, start, hall, cast, finish, page: i => { tab = i; menu(); }, codeOf: () => codeOf }; // for checks from the console and tests

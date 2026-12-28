@@ -208,4 +208,9 @@ const SPELL_WORDS = {
   ru: { frost: 'стужа', wind: 'порыв', storm: 'гроза', ward: 'купол', heal: 'вода', meteor: 'метеор' },
   uk: { frost: 'лід', wind: 'порив', storm: 'гроза', ward: 'купол', heal: 'вода', meteor: 'метеор' },
 };
+// a gift for every seven days of practice, in this order: they only change the look of the mage
+const PRIZES = [
+  { id: 'staff_frost', part: 'staff', glow: '#8fd8ff' }, { id: 'cloak_night', part: 'cape' }, { id: 'staff_storm', part: 'staff', glow: '#c79bff' },
+  { id: 'cloak_phoenix', part: 'cape' }, { id: 'staff_dragon', part: 'staff', glow: '#ff9a4d' }, { id: 'cloak_dragon', part: 'cape' },
+], WEEK_GEMS = 100; // when all of them are won
 const UPGRADE = [0, 60, 150]; // crystals for spell level 2 and 3

@@ -274,7 +274,7 @@ function drawMage() {
   const h = mageH() * .95, power = G ? clamp(G.combo / 40, 0, 1) : .3, y = wallY + 16;
   glow(W / 2, y - h * .45, h * (.6 + power * .4), '#ffb86b', .1 + power * .35);
   cx.fillStyle = '#00000066'; cx.beginPath(); cx.ellipse(W / 2, y - 3, h * .22, h * .035, 0, 0, TAU); cx.fill(); drawRig('mage', magePose(), W / 2, y, h);
-  const [sx, sy] = staffTip(); glowPulse *= Math.exp(-tick * 7.7); glow(sx, sy, h * (.17 + power * .14 + glowPulse * .3), '#ffd48a', .7);
+  const [sx, sy] = staffTip(); glowPulse *= Math.exp(-tick * 7.7); glow(sx, sy, h * (.17 + power * .14 + glowPulse * .3), worn('staff')?.glow ?? '#ffd48a', .7);
 }
 function drawCircle() { // the magic circle the runes gather in
   if (!G) return; const [x, y] = staffTip(), n = runes.filter(r => !r.go).length, tgt = n || G.book ? 1 : 0;

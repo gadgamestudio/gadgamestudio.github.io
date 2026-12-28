@@ -14,11 +14,11 @@ const PRESETS = [
   { speed: 1.2, density: 1.15, hearts: 3, miss: 2, adapt: 1 },
 ];
 const HEARTS = [3, 5, 8, 99]; // 99 = cannot lose
-const fresh = () => ({ stars: [], keys: {}, pairs: {}, best: 0, trial: 0, ease: 1, days: {} });
+const fresh = () => ({ stars: [], keys: {}, pairs: {}, best: 0, trial: 0, ease: 1, days: {}, owe: [] }); // owe: letters the dragon still remembers, they return in the next task of the day
 const LANGS = Object.keys(STAGES), home2 = (navigator.language || 'ru').slice(0, 2);
 const guessUi = () => home2 in T ? home2 : 'en';
 const guessLang = () => ISO.includes(home2) ? home2 : 'en'; // their keyboards differ from the English one
-let S = { lang: guessLang(), ui: guessUi(), preset: 1, diff: { ...PRESETS[1] }, hints: 0, hands: 1, ap: mac ? 0 : 1, open: 0, vol: 55, sfx: 80, tips: 1, casts: 0, kb: 0, did: null, gems: 0, spells: {}, book: ['frost', 'wind', 'storm'] };
+let S = { lang: guessLang(), ui: guessUi(), preset: 1, diff: { ...PRESETS[1] }, hints: 0, hands: 1, ap: mac ? 0 : 1, open: 0, vol: 55, sfx: 80, tips: 1, casts: 0, kb: 0, did: null, gems: 0, spells: {}, book: ['frost', 'wind', 'storm'], day: null, wear: null };
 for (const l of LANGS) S[l] = fresh();
 try {
   const old = JSON.parse(localStorage.getItem('klyaksopad') || '{}'); // the key keeps the first name of the game so progress survives
@@ -89,12 +89,21 @@ function logDay(ms, ok) {
   const d = P().days, k = dayKey(), x = d[k] || (d[k] = { ms: 0, ok: 0, err: 0 });
   x.ms += ms; if (ok) x.ok++; else x.err++;
 }
-function dayStreak() {
-  const all = Object.assign({}, ...LANGS.map(l => S[l].days)), d = new Date(); let n = 0;
-  if (!all[dayKey(d)]) d.setDate(d.getDate() - 1);
-  while (all[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); }
-  return n;
+/* the task of the day: a key lights up for every day with a finished task, seven keys bring a gift. A missed day puts out one key, but never one of a finished week */
+if (!S.day || !(S.day.n >= 0) || typeof S.day.last !== 'string') { // saves from before the task: the days in a row up to yesterday count
+  const all = Object.assign({}, ...LANGS.map(l => S[l].days)), d = new Date(); d.setDate(d.getDate() - 1); const last = all[dayKey(d)] ? dayKey(d) : ''; let n = 0;
+  while (n < 6 && all[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); }
+  S.day = { n, last, warm: '' };
 }
+if (!S.wear || typeof S.wear !== 'object') S.wear = { staff: '', cape: '' };
+const dayNo = k => { const [y, m, d] = k.split('-'); return Date.UTC(y, m - 1, d) / 864e5; };
+const dayDone = () => S.day.last === dayKey();
+const lit = () => Math.max(S.day.n - S.day.n % 7, S.day.n - (S.day.last ? Math.max(0, dayNo(dayKey()) - dayNo(S.day.last) - 1) : 0)); // keys that shine now
+const markDay = () => { if (dayDone()) return false; S.day.n = lit() + 1; S.day.last = dayKey(); return true; };
+const prizesWon = () => Math.min(PRIZES.length, Math.floor(S.day.n / 7));
+const worn = part => { const i = PRIZES.findIndex(p => p.part === part && p.id === S.wear[part]); return i >= 0 && i < prizesWon() ? PRIZES[i] : null; };
+const nextPrize = () => { const n = lit(), i = Math.floor(n / 7); return [t().prizes[i] || `${WEEK_GEMS} ${many(WEEK_GEMS, t().gems)}`, 7 - n % 7]; };
+const fill = (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => a[i]);
 const need = ch => 1.15 - conf(ch); // how much practice this key still needs
 const slowest = (known, n) => [...known].filter(c => /\p{L}/u.test(c) && P().keys[c]?.n > 2).sort((a, b) => P().keys[b].ms / P().keys[b].a ** 3 - P().keys[a].ms / P().keys[a].a ** 3).slice(0, n);
 const weakest = (known, n) => [...known].filter(c => /\p{L}/u.test(c)).sort((a, b) => conf(a) - conf(b)).slice(0, n);
@@ -197,6 +206,8 @@ function learned(min = 0) {
   st.forEach((s, i) => { for (const c of s) if (c !== '^' && (i <= min || won(i) || P().keys[c]?.n >= 5)) set.add(c); });
   return { known: set, caps: st.some((s, i) => s.includes('^') && won(i)) };
 }
+const owed = known => P().owe.filter(p => typeof p === 'string' && /^[\p{L}']{1,3}$/u.test(p) && [...p].every(c => known.has(c)));
+const repeats = known => { const o = owed(known); return o.length ? o : weakest(known, 2); }; // what the task of the day repeats: the last mistakes, without them the weakest keys
 const allLetters = () => ({ known: new Set(letters(STAGES[S.lang].join(''))), caps: false });
 const newcomer = () => LANGS.every(l => !S[l].stars.length && !S[l].trial && !S[l].best && !Object.keys(S[l].keys).length);
 const knownUpTo = i => { const all = STAGES[S.lang].slice(0, i + 1).join(''); return { known: new Set([...all].filter(c => c !== '^')), caps: all.includes('^') }; };

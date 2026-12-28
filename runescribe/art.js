@@ -6,9 +6,10 @@ function load(n, tries = 0) { // a dropped connection must not leave the mage in
 }
 // the picture of the menu comes first and alone, then what the first lesson needs, then the rest: on a slow line the player sees the game at once
 const FIRST = ['wall', 'wood', 'key', 'keyon', 'palm', 'finger0', 'finger1', 'finger2', 'finger3', 'finger4', 'rig_mage', 'slime', 'tag_word', 'tag_lit', 'propsL', 'propsR', 'fx_star', 'fx_spark'];
+for (const p of ['staff', 'cape']) if (worn(p)) FIRST.push(worn(p).id); // what the mage has on
 const REST = ['tag_ice', 'tag_pair', 'tag_boss', 'tag_ghost', 'ghost', 'field1', 'field2',
   'fx_fire', 'fx_ice', 'fx_meteor', 'fx_boom', 'fx_frost', 'fx_circle', 'fx_phoenix', 'fx_shock', 'fx_vortex', 'fx_bloom', 'fx_crystal', 'fx_pillar', 'fx_dome', 'fx_crack', 'fx_nova', 'fx_flake', ...['goblin', 'skeleton', 'imp', 'boss0', 'boss1', 'boss2'].map(n => 'rig_' + n), ...['goblin', 'skeleton', 'golem', 'imp', 'boss0', 'boss1'].map(n => 'body_' + n)];
-for (const n of [...FIRST, 'field0', ...REST]) IMG[n] = new Image();
+for (const n of [...FIRST, 'field0', ...REST, ...PRIZES.map(p => p.id)]) IMG[n] = new Image(); // the prizes are loaded only when they are worn or looked at
 const want = n => { if (!IMG[n].src) load(n); };
 let left = FIRST.length + 1; const loadRest = () => REST.forEach(want), loadFirst = () => [...FIRST, 'field0'].forEach(n => { if (!IMG[n].src) { IMG[n].onload = () => { if (!--left) loadRest(); }; load(n); } });
 if (newcomer()) { IMG.title = new Image(); REST.unshift('title'); loadFirst(); } // a new player starts in the fight, the menu comes later
