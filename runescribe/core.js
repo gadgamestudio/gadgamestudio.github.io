@@ -28,7 +28,7 @@ try {
   const sane = (o, d) => { for (const k in d) if (o[k] == null || typeof o[k] !== typeof d[k] || Array.isArray(o[k]) !== Array.isArray(d[k])) o[k] = d[k]; return o; }; // a damaged save loses the broken part, not the game
   for (const l of LANGS) S[l] = sane(Object.assign({}, S[l]), fresh());
   if (!LANGS.includes(S.lang)) S.lang = 'en'; if (!(S.ui in T)) S.ui = guessUi();
-  if (!Array.isArray(S.book)) S.book = ['frost', 'wind', 'storm']; S.spells ||= {}; S.gems = +S.gems || 0;
+  if (!Array.isArray(S.book)) S.book = ['frost', 'wind', 'storm']; S.spells = S.spells || {}; S.gems = +S.gems || 0;
   for (const k of ['vol', 'sfx']) if (!(S[k] >= 0 && S[k] <= 100)) S[k] = 55;
   S.diff = { ...PRESETS[1], ...S.diff };
 } catch (e) { /* first visit or storage blocked */ }
@@ -118,7 +118,7 @@ const lists = {}, chain = {}, nouns = {}; // nouns: German writes them with a ca
 for (const l of LANGS) {
   nouns[l] = {}; lists[l] = [...new Set(WORDS[l].split(/\s+/).filter(Boolean).map(w => { if (isCap(w[0])) nouns[l][low(w)] = w; return low(w); }))];
   chain[l] = {};
-  for (const w of lists[l]) for (let i = 1; i < w.length; i++) { const c = (chain[l][w[i - 1]] ??= {}); c[w[i]] = (c[w[i]] || 0) + 1; }
+  for (const w of lists[l]) for (let i = 1; i < w.length; i++) { const c = (chain[l][w[i - 1]] = chain[l][w[i - 1]] ?? {}); c[w[i]] = (c[w[i]] || 0) + 1; }
 }
 function weighted(items, w) {
   let sum = 0; const ws = items.map(x => { const v = Math.max(.001, w(x)); sum += v; return v; });
@@ -211,4 +211,4 @@ const repeats = known => { const o = owed(known); return o.length ? o : weakest(
 const allLetters = () => ({ known: new Set(letters(STAGES[S.lang].join(''))), caps: false });
 const newcomer = () => LANGS.every(l => !S[l].stars.length && !S[l].trial && !S[l].best && !Object.keys(S[l].keys).length);
 const knownUpTo = i => { const all = STAGES[S.lang].slice(0, i + 1).join(''); return { known: new Set([...all].filter(c => c !== '^')), caps: all.includes('^') }; };
-S.did ||= { base: newcomer() ? 0 : 1, book: 0 }; // which first steps the player has been through
+S.did = S.did || ({ base: newcomer() ? 0 : 1, book: 0 }); // which first steps the player has been through

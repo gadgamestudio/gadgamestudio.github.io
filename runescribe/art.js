@@ -2,7 +2,7 @@
 // Pictures of the game: they live in img/ and are made by tools/art. Icons, hearts, stars and the boss portraits are used from HTML and CSS only.
 const IMG = {};
 function load(n, tries = 0) { // a dropped connection must not leave the mage invisible: try again a few times
-  const im = IMG[n] ??= new Image(); im.onerror = () => { if (tries < 5) setTimeout(load, 300 * 2 ** tries, n, tries + 1); }; im.src = `img/${n}.webp`;
+  const im = IMG[n] = IMG[n] ?? new Image(); im.onerror = () => { if (tries < 5) setTimeout(load, 300 * 2 ** tries, n, tries + 1); }; im.src = `img/${n}.webp`;
 }
 // the picture of the menu comes first and alone, then what the first lesson needs, then the rest: on a slow line the player sees the game at once
 const FIRST = ['wall', 'wood', 'key', 'keyon', 'palm', 'finger0', 'finger1', 'finger2', 'finger3', 'finger4', 'rig_mage', 'slime', 'tag_word', 'tag_lit', 'propsL', 'propsR', 'fx_star', 'fx_spark'];

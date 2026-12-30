@@ -40,28 +40,38 @@ function bend(name, P) { // pose -> a matrix for every bone and the points where
 const bodyH = name => { const S = SKINS[name]; return S.h - (S.h - S.legL[0][1]) * (1 - BODY[name].leg); }; // height of the standing figure
 
 /* ---------- WebGL ---------- */
-let GX; // undefined: not tried yet, null: there is none
-function startGL() {
+let GX, lost = 0; // undefined: not tried yet, null: there is none
+function startGL() { try { return openGL(); } catch (e) { STAT.fail(e); return null; } } // old drivers throw where they should return nothing
+const glInfo = () => { if (GX === undefined) GX = startGL(); return { gl: !GX ? 'none' : GX.two ? 'webgl2' : 'webgl1', gpu: GX ? GX.gpu : 'none' }; };
+function gpuOf(gl) { // only the family of the video card; "soft": there is none, the processor draws
+  const x = gl.getExtension('WEBGL_debug_renderer_info'), s = String(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+  const m = /swiftshader|llvmpipe|software|basic render|(intel|nvidia|geforce|amd|radeon|apple|mali|adreno|powervr)/i.exec(s); return !m ? 'other' : !m[1] ? 'soft' : { geforce: 'nvidia', radeon: 'amd' }[m[1].toLowerCase()] || m[1].toLowerCase();
+}
+function openGL() {
   const c = document.createElement('canvas'), o = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false }; let two = true, gl = c.getContext('webgl2', o); if (!gl) { two = false; gl = c.getContext('webgl', o); } if (!gl || !gl.createShader) return null;
   const sh = (t, s) => { const q = gl.createShader(t); gl.shaderSource(q, s); gl.compileShader(q); return q; }, pr = gl.createProgram();
   gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p;attribute vec4 n;attribute vec4 w;uniform vec3 m[30];uniform vec4 box;uniform vec2 size;varying vec2 t;void main(){vec3 q=vec3(p,1.);vec2 r=vec2(0.);for(int i=0;i<4;i++){int k=int(n[i]+.5);r+=w[i]*vec2(dot(m[k*2],q),dot(m[k*2+1],q));}t=p/size;gl_Position=vec4((r.x-box.x)/box.z*2.-1.,1.-(r.y-box.y)/box.w*2.,0.,1.);}'));
-  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec2 t;uniform sampler2D s;void main(){gl_FragColor=t.x<0.||t.y<0.||t.x>1.||t.y>1.?vec4(0.):texture2D(s,t);}'));
-  gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null; gl.useProgram(pr); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0);
-  c.addEventListener('webglcontextlost', () => { GX = undefined; }); c.width = c.height = 512;
-  const u = n => gl.getUniformLocation(pr, n), a = n => gl.getAttribLocation(pr, n); return { gl, c, two, u: { m: u('m'), box: u('box'), size: u('size') }, a: { p: a('p'), n: a('n'), w: a('w') }, sets: {} };
+  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 t;uniform sampler2D s;void main(){gl_FragColor=t.x<0.||t.y<0.||t.x>1.||t.y>1.?vec4(0.):texture2D(s,t);}'));
+  gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error('shader: ' + (gl.getProgramInfoLog(pr) || '').slice(0, 70)); gl.useProgram(pr); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0);
+  c.addEventListener('webglcontextlost', () => { GX = null; STAT.fail(new Error('webgl context lost')); if (++lost < 3) setTimeout(() => { GX = undefined; }, 1500); }); // stiff figures for a moment, then a new context c.width = c.height = 512;
+  const u = n => gl.getUniformLocation(pr, n), a = n => gl.getAttribLocation(pr, n); return { gl, c, two, gpu: gpuOf(gl), u: { m: u('m'), box: u('box'), size: u('size') }, a: { p: a('p'), n: a('n'), w: a('w') }, sets: {} };
 }
 function upload(name) { // the picture and the grid of one figure
   const { gl, two, sets } = GX, S = SKINS[name], v = new Float32Array(S.v.length * 10); S.v.forEach((k, i) => { v[i * 10] = k[0] * S.step; v[i * 10 + 1] = k[1] * S.step; for (let j = 0; j * 2 + 2 < k.length; j++) { v[i * 10 + 2 + j] = k[j * 2 + 2]; v[i * 10 + 6 + j] = k[j * 2 + 3] / 60; } });
   const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW); const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(S.q.flatMap(([a, b, c, d]) => [a, b, c, b, d, c])), gl.STATIC_DRAW);
-  const tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, IMG['body_' + name]);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, two ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); if (two) gl.generateMipmap(gl.TEXTURE_2D);
+  const tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); let im = IMG['body_' + name];
+  if (!two) { const b = document.createElement('canvas'); b.width = b.height = 512; b.getContext('2d').drawImage(im, 0, 0, 512, 512); im = b; } // WebGL 1 makes smaller copies only of pictures with such sides, without them a small monster flickers
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D);
   return sets[name] = { vb, ib, tx, n: S.q.length * 6 };
 }
 function paintSkin(name, M, box, px, from = 0) { // draws the figure (its cells from the number from on) into the small canvas
   const { gl, c, u, a, sets } = GX, S = SKINS[name], t = sets[name] || upload(name), w = Math.max(1, Math.ceil(box[2] * px)), h = Math.max(1, Math.ceil(box[3] * px)); if (c.width < w + 2 || c.height < h + 2) { c.width = Math.max(c.width, w + 2); c.height = Math.max(c.height, h + 2); }
   gl.viewport(0, c.height - h, w, h); gl.scissor(0, c.height - h - 2, w + 2, h + 2); /* wider: leftovers of a bigger monster would shine through at the edge */ gl.clear(gl.COLOR_BUFFER_BIT); gl.bindTexture(gl.TEXTURE_2D, t.tx); gl.bindBuffer(gl.ARRAY_BUFFER, t.vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, t.ib);
   for (const [k, n, o] of [['p', 2, 0], ['n', 4, 8], ['w', 4, 24]]) { gl.enableVertexAttribArray(a[k]); gl.vertexAttribPointer(a[k], n, gl.FLOAT, false, 40, o); }
-  const m = new Float32Array(90); BONE.forEach((n, i) => { const q = M[n]; m.set([q[0], q[2], q[4], q[1], q[3], q[5]], i * 6); }); gl.uniform3fv(u.m, m); gl.uniform4f(u.box, ...box); gl.uniform2f(u.size, S.w, S.h); gl.drawElements(gl.TRIANGLES, t.n - from * 6, gl.UNSIGNED_SHORT, from * 12); return [c, w, h];
+  const m = new Float32Array(90); BONE.forEach((n, i) => { const q = M[n]; m.set([q[0], q[2], q[4], q[1], q[3], q[5]], i * 6); }); gl.uniform3fv(u.m, m); gl.uniform4f(u.box, ...box); gl.uniform2f(u.size, S.w, S.h); gl.drawElements(gl.TRIANGLES, t.n - from * 6, gl.UNSIGNED_SHORT, from * 12);
+  if (!t.seen) { const d = new Uint8Array(w * h * 4); gl.readPixels(0, c.height - h, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); if (!d.some(v => v)) throw new Error('webgl draws nothing: ' + gl.getError()); t.seen = true; } // an old driver may fail silently: the first picture of every figure is checked
+  return [c, w, h];
 }
 function drawSkin(name, P, x, y, h, flip, c = cx) { // false while the picture is not loaded
   const im = IMG['body_' + name]; if (!ready(im)) return false; const S = SKINS[name], B = BODY[name], s = h / bodyH(name), { M, at } = bend(name, P), old = IMG['rig_' + name], R = RIGS[name];
@@ -70,10 +80,12 @@ function drawSkin(name, P, x, y, h, flip, c = cx) { // false while the picture i
     if (!ready(old)) return; const r = R[n], p = at[where], a = turn(P), t = Array.isArray(a) ? a : [a, 1], k = w / r[2] * (p[2] ?? 1); c.save(); c.translate(p[0] + dx, p[1] + dy); c.rotate((t[0] ?? 0) * side); c.scale(k * side * t[1], k); c.drawImage(old, r[0], r[1], r[2], r[3], -r[2] * u, -r[3] * v, r[2], r[3]); c.restore();
   };
   c.save(); c.translate(x, y); c.scale(flip ? -s : s, s); if (P.fall) c.rotate(P.fall); B.back?.forEach(thing);
-  if (GX) {
+  let done = false;
+  if (GX) try {
     const box = [-S.h, -S.h * 1.32, S.h * 2, S.h * 1.44], put = from => { const [g, w, q] = paintSkin(name, M, box, s * DPR, from); c.drawImage(g, 0, 0, w, q, box[0], box[1], w / (s * DPR), q / (s * DPR)); };
-    put(0); if (B.held) { B.held.forEach(thing); put(S.fists); }
-  } else { c.save(); c.rotate(P.torso ?? 0); c.drawImage(im, -S.w / 2, -bodyH(name), S.w, bodyH(name)); c.restore(); }
+    put(0); if (B.held) { B.held.forEach(thing); put(S.fists); } done = true;
+  } catch (e) { GX = null; STAT.fail(e); }
+  if (!done) { c.save(); c.rotate(P.torso ?? 0); c.drawImage(im, -S.w / 2, -bodyH(name), S.w, bodyH(name)); c.restore(); }
   B.front?.forEach(thing); c.restore(); return true;
 }
 

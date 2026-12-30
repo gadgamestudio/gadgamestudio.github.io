@@ -6,7 +6,7 @@ let ac, noiseBuf, fxBus;
 function snd(kind) {
   if (!S.sfx) return;
   try {
-    ac ||= new (window.AudioContext || window.webkitAudioContext)();
+    ac = ac || (new (window.AudioContext || window.webkitAudioContext)());
     if (ac.state === 'suspended') ac.resume();
     if (!fxBus) { fxBus = ac.createGain(); fxBus.connect(ac.destination); } fxBus.gain.value = S.sfx / 80;
     const n = ac.currentTime, tone = (f0, f1, d, type, v, at = 0) => {
@@ -125,7 +125,7 @@ function grade() { // the middle time of a key and the share of mistakes since t
   Object.assign(G, knownUpTo(r.L - 1)); r.fresh = r.step > 0 ? letters([...STAGES[S.lang].slice(was, r.L).join('')]) : []; G.focus = r.fresh.length ? r.fresh : weakest(G.known, 4);
 }
 function note(ch, ms) { // ms = 0 is a mistake
-  const r = G.rise; if (!r || ch === ' ') return; const k = r.seen[low(ch)] ||= { ok: 0, err: 0, ms: 0 }; if (ms) { k.ok++; k.ms += ms; if (!G.tutor || lessonNow() === 'spark') r.times.push(ms); } else k.err++;
+  const r = G.rise; if (!r || ch === ' ') return; const k = r.seen[low(ch)] = r.seen[low(ch)] || { ok: 0, err: 0, ms: 0 }; if (ms) { k.ok++; k.ms += ms; if (!G.tutor || lessonNow() === 'spark') r.times.push(ms); } else k.err++;
 }
 const provenTo = () => { // lessons whose keys came out quickly and cleanly count as passed
   const at = STAGES[S.lang].findIndex((s, i) => { const k = letters(s).map(c => G.rise.seen[c]).filter(Boolean), sum = f => k.reduce((n, x) => n + x[f], 0), ok = sum('ok'); return ok < 2 || sum('err') > ok * (i ? .2 : .4) || (i > 0 && sum('ms') / ok > 750); }); // the first two keys are met by everybody, they ask for no speed
@@ -158,7 +158,7 @@ function drawTip() { // a few times a second; a shown tip stays for a moment so 
   const box = $('#tip'), old = G.tip, urgent = a => a && (a.why === 'danger' || a.why === 'hurt');
   let a = !S.tips || G.tutor || noBook() || G.book || G.mode !== 'wave' ? null : advice();
   if (a && old && old.id === a.id && old.why === a.why) a = old; else if (old && a && now - old.at < 1500 && !urgent(a)) a = old;
-  const side = G.foes.some(f => f.type === 'boss') ? ' side' : '', place = `${W}x${H}${side}`; if (a === old && place === G.tipAt) return; G.tip = a; G.tipAt = place; box.hidden = !a; if (!a) return; a.at ??= now;
+  const side = G.foes.some(f => f.type === 'boss') ? ' side' : '', place = `${W}x${H}${side}`; if (a === old && place === G.tipAt) return; G.tip = a; G.tipAt = place; box.hidden = !a; if (!a) return; a.at = a.at ?? now;
   box.className = (urgent(a) ? 'hot' : '') + (S.casts > 5 ? ' slim' : '') + side; // who has cast a few spells knows what they do: one line hides less of the field; // the overlord stands in the middle, his phrase is on the right
   box.innerHTML = `<kbd>${t().space}</kbd><img src="${pictureUrl('icon' + SPELLS[a.id].icon)}" alt=""><div><small>${t().why[a.why]}</small><b>${t().spells[a.id][0]}</b><span>${t().spells[a.id][1]}</span></div>`;
   const b = box.getBoundingClientRect(); G.tipBox = { x: side ? 14 * Z + b.width / 2 : W / 2, y: b.top + b.height / 2, w: b.width, h: b.height };
@@ -296,7 +296,7 @@ function press(e) {
     return;
   }
   if (!keyRect[code]) code = codeOf[low(want)]; // some input methods send no key position
-  const f = G.lock ||= G.foes.filter(x => matches(x.txt[x.i], e)).sort((a, b) => b.p - a.p)[0] || null;
+  const f = G.lock = G.lock || (G.foes.filter(x => matches(x.txt[x.i], e)).sort((a, b) => b.p - a.p)[0] || null);
   if (!f || !matches(f.txt[f.i], e)) return bad(want, code);
   good(f.txt[f.i], f, code);
 }
@@ -495,7 +495,7 @@ function drawPrize() {
 function pause(on) {
   if (!G || G.mode === 'end') return;
   $('#book').hidden = on || !G.book;
-  G.paused = on; const c = $('#card'); $('#tip').hidden = true; G.tip = null;
+  G.paused = on; focusHint(); const c = $('#card'); $('#tip').hidden = true; G.tip = null;
   if (G.tutor) drawCoach();
   if (!on) { document.activeElement?.blur?.(); G.lastKey = G.lastHit = now; G.cut = true; focusHint(); if (G.mode === 'perk') drawPerks(); else if (G.tutor) c.hidden = true; else if (G.mode === 'drill') drawDrill(); else if (G.mode === 'hall') drawHall(); else c.hidden = true; return; }
   c.className = ''; c.hidden = false;
@@ -639,7 +639,13 @@ function menu() {
 // the next lesson is the task of the day wherever it is started from
 const begin = () => tab < 0 && green() ? start(HOWTO) : tab < 0 && !dayDone() ? start(nextUp(), true) : start(sel, sel === nextUp() && !dayDone());
 // inside a frame of a site the keyboard is silent until the first click
-const focusHint = () => { const e = $('#click'); e.textContent = t().clickMe; e.hidden = document.hasFocus?.() !== false || (!!G && !G.paused && !G.rise); };
+// whoever clicks the drawn keys and has not touched the real ones is told once that the game wants their own keyboard
+let drawn = 0, typed = false, ownAsk = false;
+const focusHint = () => { const e = $('#click'), cold = document.hasFocus?.() === false && (!G || G.paused || !!G.rise); e.textContent = cold ? t().clickMe : t().ownKeys; e.hidden = !cold && !(ownAsk && typing()); };
+function drawnKey() {
+  if (typed || ++drawn !== 3) return; ownAsk = true; focusHint(); STAT.send('own_keys_hint');
+  setTimeout(() => { ownAsk = false; focusHint(); }, 8000);
+}
 $('#menu').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset, v = +d.v; let back = null;
   if (b.id === 'bPlay') return begin();
@@ -689,7 +695,7 @@ $('#bPause').addEventListener('click', e => { e.currentTarget.blur(); pause(!G.p
 const typing = () => G && !G.paused && ['wave', 'drill', 'hall'].includes(G.mode);
 cv.addEventListener('pointerdown', e => { // tapping a drawn key works too
   if (!typing()) return;
-  for (const c in keyRect) { const [x, y, w, h] = keyRect[c]; if (e.clientX >= x && e.clientX < x + w && e.clientY >= y && e.clientY < y + h) { if (!c.startsWith('Shift')) { G.shiftSide = ''; press({ code: c, key: '', shiftKey: isCap(wanted()) }); } return; } }
+  for (const c in keyRect) { const [x, y, w, h] = keyRect[c]; if (e.clientX >= x && e.clientX < x + w && e.clientY >= y && e.clientY < y + h) { if (!c.startsWith('Shift')) { drawnKey(); G.shiftSide = ''; press({ code: c, key: '', shiftKey: isCap(wanted()) }); } return; } }
 });
 // Enter is the main button of the screen even when a mouse click has left the focus elsewhere; it presses the focused button only for those who walk with Tab
 // arrows walk over the buttons of a screen, like in any game
@@ -722,7 +728,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Tab' || e.key === 'Backspace') { e.preventDefault(); if (G.book) closeBook(); else if (G.lock) { G.lock = null; gather(); } return; }
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { G.shiftSide = e.code; G.press[e.code] = now; return; }
   if (e.key.length !== 1 && e.key !== 'Dead' && !charAt[e.code]) return;
-  e.preventDefault(); if (!e.repeat) press(e);
+  e.preventDefault(); if (!typed) { typed = true; ownAsk = false; focusHint(); } if (!e.repeat) press(e);
 });
 addEventListener('blur', () => { if (G && !G.paused) pause(true); focusHint(); });
 addEventListener('focus', focusHint);
@@ -772,10 +778,32 @@ let busy = false, booted = false, waitFrom = null;
 function waiting(ts) {
   if (G ? G.shown : booted) return false;
   const box = $('#load'), need = G ? ['field' + G.chapter, ...FIRST, ...['staff', 'cape'].map(p => worn(p)?.id).filter(Boolean)].map(k => { want(k); return IMG[k]; }) : [IMG.title, ...$('#menu').querySelectorAll('img')], n = need.filter(ready).length;
-  waitFrom ??= ts; const done = n === need.length || ts - waitFrom > (G ? 15000 : 8000);
+  waitFrom = waitFrom ?? ts; const done = n === need.length || ts - waitFrom > (G ? 15000 : 8000);
   if (done) { STAT.opened(); booted = true; waitFrom = null; if (G) G.shown = true; if (!box.hidden) { box.classList.add('off'); setTimeout(() => { if (box.classList.contains('off')) box.hidden = true; }, 380); } return false; }
   box.hidden = false; box.classList.remove('off'); box.querySelector('b').textContent = document.title; box.querySelector('small').textContent = t().load; box.querySelector('s').style.width = 6 + n / need.length * 94 + '%'; return true;
 }
-function frame(ts) { const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts; busy = waiting(ts); if (!busy && (!G || !G.paused)) step(dt); draw(G?.paused ? 0 : dt); if (!G && tab === 5) dressUp(); music(); requestAnimationFrame(frame); }
+// On a slow device the picture gets less sharp: first one pixel per point, then three quarters. If that does not help, it goes back
+const SLOW = 38, SAMPLE = 120; // ms per frame (a browser that saves power holds 33 and is left alone); frames in one measurement
+let pace = [], paceSkip = 60, paceWas = null, paceDone = false;
+function watchPace(ms) {
+  if (paceDone || !G || G.paused || busy || ms > 250) return; if (paceSkip > 0) { paceSkip--; return; }
+  if (pace.push(ms) < SAMPLE) return; const all = pace.sort((a, b) => a - b), mid = all[SAMPLE / 2], slow = all.filter(x => x > 50).length / SAMPLE * 100; pace = []; paceSkip = 20;
+  const settle = how => { paceDone = true; STAT.send('perf', { fps: 1000 / mid, slow, how, gl: glInfo().gl }); };
+  if (paceWas && mid > paceWas.mid * .85) { sharp = paceWas.sharp; resize(); return settle('no_help'); }
+  if (mid < SLOW || DPR <= .75) return settle(paceWas ? 'helped' : 'as_is');
+  paceWas = { mid, sharp }; sharp = DPR > 1 ? 1 : .75; resize();
+}
+let broken = 0;
+function mend(e) { // one bad frame must not stop the game: tell about it, clean the canvas and go on
+  if (broken++ < 3) console.error(e); STAT.fail(e); cv.width = cv.width; layer.width = layer.width; cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+function frame(ts) {
+  requestAnimationFrame(frame); // first of all: an error below must not break the chain
+  const ms = ts - last, dt = Math.min(.05, ms / 1000 || 0); last = ts;
+  try { busy = waiting(ts); if (!busy && (!G || !G.paused)) step(dt); } catch (e) { mend(e); }
+  try { draw(G?.paused ? 0 : dt); if (!G && tab === 5) dressUp(); } catch (e) { mend(e); }
+  try { music(); } catch (e) { mend(e); }
+  watchPace(ms);
+}
 resize(); if (newcomer() && !touch()) { titles(); start(HOWTO); } else menu(); requestAnimationFrame(frame); // a new player lands in the fight, not in a menu
 window.klyaksopad = { get G() { return G; }, get S() { return S; }, step, draw, wanted, advice, start, hall, cast, finish, page: i => { tab = i; menu(); }, codeOf: () => codeOf }; // for checks from the console and tests

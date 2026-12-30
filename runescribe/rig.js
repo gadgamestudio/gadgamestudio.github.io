@@ -58,7 +58,7 @@ function solve(name, P) { // pose -> list of parts with their place on the scree
   return out;
 }
 const ORDER = ['cape', 'legs', 'torso', 'armL', 'armR', 'head', 'foreL', 'foreR'], rests = {};
-const restH = name => rests[name] ??= (o => -(o.head.y - o.head.jy * o.head.sy))(solve(name, POSES[name]({ ph: 0, q: 0, seed: 0, att: 0, hurt: 0, die: 0 })));
+const restH = name => rests[name] = rests[name] ?? ((o => -(o.head.y - o.head.jy * o.head.sy))(solve(name, POSES[name]({ ph: 0, q: 0, seed: 0, att: 0, hurt: 0, die: 0 }))));
 function drawRig(name, P, x, y, h, flip, c = cx) { // false while the picture is not loaded
   const im = IMG['rig_' + name]; if (!ready(im)) return false;
   const o = solve(name, P), s = h / restH(name), R = RIGS[name], legs = [['thighL', 'shinL'], ['thighR', 'shinR']].sort((a, b) => (o[a[1]]?.z ?? 0) - (o[b[1]]?.z ?? 0)).flat();
@@ -89,7 +89,7 @@ const POSES = {
 // the living state of a monster: its own clock stops in ice and slows down in cold and while the book is open
 const DIE = 620;
 function animate(f) {
-  const dt = clamp(now - (f.seen ?? now), 0, 60) / 1000; f.seen = now; f.ph ??= f.seed * 1.7 % TAU; f.q ??= f.seed * 2.3 % 9; const big = f.type === 'boss';
+  const dt = clamp(now - (f.seen ?? now), 0, 60) / 1000; f.seen = now; f.ph = f.ph ?? (f.seed * 1.7 % TAU); f.q = f.q ?? (f.seed * 2.3 % 9); const big = f.type === 'boss';
   if (now >= f.frozen && !calmMotion) { const k = (now < f.slow ? .5 : 1) * (G.book ? .15 : 1); f.ph += dt * k * (big ? 2.6 : 5.6); f.q += dt * k; }
   const cyc = big ? (f.q + 1) % 4.4 / 1.25 : f.p > .74 ? f.q % 1.5 / 1.05 : f.q % 6.5 / 1.1; // bosses roar and swing from time to time, the others mostly at the wall
   return { ph: f.ph, q: f.q, seed: f.seed, att: cyc < 1 ? cyc : 0, hurt: now - f.hit < 300 && now >= f.hit ? (now - f.hit) / 300 : 0, die: f.deadAt && now > f.deadAt ? clamp((now - f.deadAt) / DIE, 0, 1) : 0 };
@@ -104,7 +104,7 @@ function drawSoft(name, x, y, h, flip, t) {
     const k = (t.ph / Math.PI % 1 + 1) % 1, up = k < .3 || k > .85 ? 0 : Math.sin((k - .3) / .55 * Math.PI), sq = k < .3 ? -Math.sin(k / .3 * Math.PI) * .22 : k > .85 ? -Math.sin((k - .85) / .15 * Math.PI) * .3 : Math.cos((k - .3) / .55 * Math.PI) ** 2 * .16;
     const v = (1 + sq + Math.sin(t.q * 17) * .015 - hurt * .28) * (1 - die * .85); cx.translate(0, -up * h * .3); cx.transform(1, 0, Math.sin(t.q * 5) * .06 + hurt * .15, 1, 0, 0); cx.scale(1 / Math.sqrt(v) * (1 + die * .3), v); cx.drawImage(im, -w / 2, -h, w, h);
   } else { // a ghost: the lower, the more it waves
-    soft ??= document.createElement('canvas'); const m = 40, c = soft.getContext('2d'); if (soft.width !== im.width + m * 2 || soft.height !== im.height) { soft.width = im.width + m * 2; soft.height = im.height; } c.clearRect(0, 0, soft.width, soft.height);
+    soft = soft ?? document.createElement('canvas'); const m = 40, c = soft.getContext('2d'); if (soft.width !== im.width + m * 2 || soft.height !== im.height) { soft.width = im.width + m * 2; soft.height = im.height; } c.clearRect(0, 0, soft.width, soft.height);
     for (let r = 0; r < im.height; r += 4) { const v = r / im.height; c.drawImage(im, 0, r, im.width, 4, m + Math.sin(t.q * 4 - v * 7) * (3 + 26 * v * v) + Math.sin(t.hurt * 25) * hurt * 10 * (1 - v), r, im.width, 4); }
     const k = h / im.height; cx.rotate(Math.sin(t.q * 1.6) * .06); cx.scale(1 - die * .5, 1 + die * .5 + Math.sin(t.q * 2.3) * .03); cx.drawImage(soft, -soft.width * k / 2, -h, soft.width * k, h);
   }

@@ -9,9 +9,9 @@ function songFor() {
   return G.foes.some(f => f.type === 'boss') ? 'boss' : 'field' + G.chapter;
 }
 function loadSong(name) {
-  const s = songs[name] ||= {}; if (s.buf || s.wait) return s;
+  const s = songs[name] = songs[name] || {}; if (s.buf || s.wait) return s;
   s.wait = true;
-  fetch(`music/${name}.mp3`).then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).then(b => ac.decodeAudioData(b)).then(b => { s.buf = b; }).catch(() => setTimeout(() => { s.wait = false; }, 15000)); // no music is not a reason to stop the game
+  fetch(`music/${name}.mp3`).then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).then(b => new Promise((ok, no) => ac.decodeAudioData(b, ok, no))).then(b => { s.buf = b; }).catch(() => setTimeout(() => { s.wait = false; }, 15000)); // no music is not a reason to stop the game
   return s;
 }
 function playSong(name) { // true when it is really playing
@@ -36,6 +36,6 @@ function music() { // called every frame
   }
 }
 // browsers allow sound only after a click or a key
-const wakeSound = () => { if (!S.sfx && !S.vol) return; try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended' && !document.hidden) ac.resume(); } catch (e) { /* no audio available */ } };
+const wakeSound = () => { if (!S.sfx && !S.vol) return; try { ac = ac || (new (window.AudioContext || window.webkitAudioContext)()); if (ac.state === 'suspended' && !document.hidden) ac.resume(); } catch (e) { /* no audio available */ } };
 for (const k of ['pointerdown', 'keydown']) addEventListener(k, wakeSound, true);
 document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : ac.resume(); });

@@ -13,10 +13,11 @@ const top0 = () => digitsUsed() ? 0 : 1; // the row of digits is shown only wher
 const wantSlim = () => !!G && !G.tutor && !G.hall && G.mode !== 'drill' && (S.kb === 2 || (S.kb === 0 && S.hints !== 1 && (G.trial || (G.endless && msPerChar(G.known) < 420))));
 const keyRect = {}, bgCache = []; let desk = null;
 const layer = document.createElement('canvas'), hx = layer.getContext('2d'); // hands are painted here first, then laid over at once
-let Z = 1;
+let Z = 1, sharp = 2; // sharp: the limit of pixels per point, game.js lowers it on a slow device
 function resize() {
-  if (G && W) G.foes.forEach(f => { f.x *= innerWidth / W; f.lx = f.ly = undefined; });
-  DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+  const w = innerWidth, h = innerHeight, tiny = w < 200 || h < 120; if (tiny && W) return; // a frame that is hidden has no size: keep the old one, an empty canvas cannot be drawn
+  const was = W; W = tiny ? 800 : w; H = tiny ? 450 : h; DPR = Math.min(sharp, devicePixelRatio || 1);
+  if (G && was) G.foes.forEach(f => { f.x *= W / was; f.lx = f.ly = undefined; });
   cv.width = W * DPR; cv.height = H * DPR; cx.setTransform(DPR, 0, 0, DPR, 0, 0);
   Z = clamp(Math.min(W / 1440, H / 860), 1, 2.4); // on a big screen everything over the field grows with it
   slim = wantSlim(); laid = S.lang + slim; u = Math.min((W - 20) / 15, H * .076, 60 * Z) * (slim ? .56 : 1);
@@ -77,7 +78,7 @@ function runeCrumble(code) { // a wrong key: grey dust, nothing flies
   if (!keyRect[code]) return; const [x, y] = keyMid(code); burst(x, y, '#9aa3a0', 12, 90, 500, 3.5);
 }
 let tick = .016; const glide = k => 1 - Math.exp(-tick * k); // the same motion at any refresh rate
-const gather = () => { const n = now; runes.forEach(r => { r.go ??= Math.max(n, r.born + 170); // even a single letter is seen flying
+const gather = () => { const n = now; runes.forEach(r => { r.go = r.go ?? Math.max(n, r.born + 170); // even a single letter is seen flying
     }); };
 let turn = 0; // spells of one kind take turns with their looks
 const bossKind = f => ['fire', 'bolt', 'ice'][(f.txt.slice(0, f.i).trimEnd().split(' ').length - 1) % 3]; // every word of a phrase is another spell
